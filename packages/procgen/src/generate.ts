@@ -847,7 +847,7 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   b.def.events = schedule(c, duration);
   b.def.objectives = objectives(c);
   if (lessonLevel) addLessonGoal(c);
-  if (!lessonLevel && (FIELD_REPAIRS.has(n) || campaign === 'daily' || campaign === 'weekly')) addFieldRepair(c);
+  if (!lessonLevel && (FIELD_REPAIRS.has(n) || campaign === 'daily' || campaign === 'weekly' || campaign === 'custom')) addFieldRepair(c);
 
   b.def.title = opts.title ?? titleFor(c);
   b.def.brief = briefFor(c);

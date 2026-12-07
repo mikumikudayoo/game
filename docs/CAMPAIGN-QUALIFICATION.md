@@ -15,7 +15,7 @@ The validator rebuilds each shipped level, checks structure and introduction ord
 
 GitHub's campaign qualification workflow distributes the same command across ten interleaved shards. Download the artifacts from **one completed run on the intended revision** into an otherwise empty directory. Pass that directory to `qualify --reports` to write the actual expert uptime into each level’s star thresholds. Incomplete, failed and duplicate results stop the import before any file is replaced.
 
-To inspect or retune specific levels:
+### Targeted checks
 
 ```sh
 bun run tools bot 1000
