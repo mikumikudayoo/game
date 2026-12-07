@@ -188,7 +188,7 @@ async function main(): Promise<void> {
         const q = validateQuiet(m.def);
         const e = runBot(m.def, { mods: m.mods });
         const idle = runBot(m.def, { mods: m.mods, apm: 0 });
-        const ok = q.ok && e.status === 'won';
+        const ok = q.ok && e.status === 'won' && idle.status === 'lost';
         if (!ok) bad++;
         console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} n=${m.def.level} [${m.mods.join(',')}] expert=${e.status}/${e.trust} up${e.uptime} idle=${idle.status} quiet=${q.ok ? 'ok' : q.errors.join(';')} ${Math.round(performance.now() - t0)}ms`);
       };
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
         const w = weekKey(new Date(start.getTime() + k * 7 * 86400000));
         check(`weekly:${w}`, weeklyLevel(w));
       }
-      console.log(`${days + weeks - bad}/${days + weeks} winnable by the reference controller`);
+      console.log(`${days + weeks - bad}/${days + weeks} healthy shifts with an expert win and idle loss`);
       process.exitCode = bad ? 1 : 0;
       return;
     }
