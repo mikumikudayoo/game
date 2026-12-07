@@ -8,6 +8,8 @@ import {
   createGame,
   snapshot,
   stateHash,
+  targetOf,
+  NONE,
   type Action,
   type ScenarioDef,
   type Sim,
@@ -120,7 +122,7 @@ export class Room {
   maxPlayers: number;
   private def: ScenarioDef;
   private unsent: TimedAction[] = [];
-  private awaitingStep: { peer: Peer; seq: number; action: Action }[] = [];
+  private awaitingStep: { peer: Peer; seq: number; action: Action & { p: number } }[] = [];
   private speed = 1;
   private lastSentUpTo = 0;
   private loopTimer: ReturnType<typeof setInterval> | null = null;
@@ -440,7 +442,11 @@ export class Room {
       const accepted = new Set(applied.map((entry) => entry.action));
       const rejected = events.filter((event) => event.type === 'reject');
       for (const input of this.awaitingStep) {
-        if (accepted.has(input.action)) continue;
+        if (accepted.has(input.action)) {
+          const ref = targetOf(sim, input.action);
+          if (ref !== NONE) this.cursors.set(input.action.p, { ...sim.refPos(ref), dirty: true });
+          continue;
+        }
         const why = rejected.shift();
         send(input.peer, { t: 'reject', seq: input.seq, reason: why?.text ?? 'another action took priority' });
       }
@@ -492,7 +498,7 @@ export class Room {
     if (this.mode !== 'coop' || this.state !== 'running' || !sim || peer.slot < 0) return void send(peer, { t: 'reject', seq: s, reason: 'not playing' });
     if (!action || typeof action !== 'object' || typeof (action as { t?: unknown }).t !== 'string') return void send(peer, { t: 'reject', seq: s, reason: 'bad action' });
     if ((action as Action).t === 'chaos' && !sim.params.sandbox) return void send(peer, { t: 'reject', seq: s, reason: 'not allowed' });
-    const act = { ...(action as Action), p: peer.slot } as Action;
+    const act = { ...(action as Action), p: peer.slot };
     let err: string | null;
     try {
       err = sim.queue(act, sim.tick);

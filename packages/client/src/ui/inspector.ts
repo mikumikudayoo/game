@@ -7,6 +7,7 @@ import {
   clusterStatus, GEN_ON, GEN_STARTING, LINK_BASE, NF, NONE, REASON_LABEL, type Ref, type Sim,
   linkStatus, nodeStatus, traceChain, UnitRun, fmtT,
 } from '@entropy/engine';
+import type { Ping } from '@entropy/render';
 import { helpFor } from '@entropy/content';
 import { h, clear, icon } from './dom.ts';
 import {
@@ -110,10 +111,16 @@ export class Inspector {
   private causeBtn = h('button', { onclick: () => this.cb.goto(this.causeRef) }, h('span', { class: 'r' }, '◆'), this.causeText, icon('target'));
   private causeNote = h('div', { class: 'hidden-note' });
 
-  constructor(private sim: Sim, private cb: { close(): void; goto(r: Ref): void; act(a: UiAction): void; hintsHidden(): boolean }) {
+  constructor(private sim: Sim, private cb: { close(): void; goto(r: Ref): void; act(a: UiAction): void; hintsHidden(): boolean; ping?(ref: Ref, kind: Ping['kind']): void }) {
     this.cause.append(this.causeLabel, h('div', { class: 'cause-row' }, this.causeBtn, this.causeMark.el), this.causeNote);
     this.status.append(this.statusReason.el);
-    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.helpBox, this.status, this.cause, this.metrics, this.units, this.acts, this.desc);
+    const signals = [
+      ['look', 'Look here'], ['help', 'Need help'], ['mine', 'On it'], ['danger', 'Danger'],
+    ] as const;
+    const team = cb.ping ? h('details', null, h('summary', { class: 'btn small' }, 'Team ping'),
+      h('div', { class: 'row-buttons' }, ...signals.map(([kind, label]) =>
+        h('button', { class: 'btn small', onclick: () => cb.ping!(this.ref, kind) }, label)))) : null;
+    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.helpBox, this.status, this.cause, this.metrics, this.units, this.acts, team, this.desc);
   }
 
   setSim(sim: Sim): void {

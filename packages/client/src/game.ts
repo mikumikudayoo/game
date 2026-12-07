@@ -137,6 +137,10 @@ export class GameScreen {
       goto: (r) => this.focus(r, true),
       act: (a) => this.act(a),
       hintsHidden: () => this.view.hints === 'none',
+      ping: this.driver.sendPing && this.driver.player >= 0 ? (ref, kind) => {
+        const { x, y } = this.sim.refPos(ref);
+        this.driver.sendPing!({ x, y, kind, label: this.sim.refName(ref) });
+      } : undefined,
     });
     this.radial = new Radial((a) => this.act(a));
     this.root = h('div', { class: 'passthrough game-root', style: 'position:absolute;inset:0' }, this.hud.el, this.inspector.el, this.radial.el);
@@ -580,7 +584,8 @@ export class GameScreen {
     const r = this.renderer.pick(this.sim, x, y, touch);
     if (this.driver.sendPing) {
       const [wx, wy] = this.renderer.camera.toWorld(x, y);
-      const kind = r !== NONE && this.sim.incidents.size ? 'danger' : 'look';
+      const affected = r !== NONE && [...this.sim.incidents.values()].some(fault => fault.root === r || fault.target === r);
+      const kind = affected ? 'danger' : 'look';
       this.driver.sendPing({ x: wx, y: wy, kind, label: r !== NONE ? this.sim.refName(r) : undefined });
     }
     if (r === NONE) return;
