@@ -20,7 +20,8 @@ export function creditShift(s: SaveData, r: GameResult) {
   const endless = r.def.tags?.includes('endless') ?? false;
   const key = endless ? `endless:${r.def.id.split(':')[1]}` : r.def.id;
   const rec = s.progress[key] ??= { best: 0, stars: 0, wins: 0, plays: 0, byMods: {} };
-  const modKey = checkModifiers(r.mods).key;
+  const modifiers = checkModifiers(r.mods).key;
+  const modKey = r.mode === 'coop' ? `coop-${r.replay.players}:${modifiers}` : modifiers;
   let tokens = 0;
   let shards = 0;
   let stars = 0;
@@ -59,7 +60,7 @@ export function creditShift(s: SaveData, r: GameResult) {
   if (r.ranked && (endless || r.status === 'won')) {
     const previous = rec.byMods[modKey];
     if (!endless && previous !== undefined) newBest = r.score.total > previous;
-    rec.best = Math.max(rec.best, r.score.total);
+    if (r.mode !== 'coop') rec.best = Math.max(rec.best, r.score.total);
     rec.byMods[modKey] = Math.max(previous ?? 0, r.score.total);
   }
   if (r.def.tags?.includes('community')) { tokens = 0; shards = 0; }

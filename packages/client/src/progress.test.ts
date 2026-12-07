@@ -61,3 +61,13 @@ test('daily bonus credits a first ranked win once even for a zero-score result',
   expect(creditShift(s, r).firstShift).toBe(true);
   expect(creditShift(s, r).firstShift).toBe(false);
 });
+
+test('team victories earn direct currency and keep their own score category', () => {
+  const s = defaultSave();
+  const r = result();
+  const team = creditShift(s, { ...r, mode: 'coop', replay: { ...r.replay, players: 2 } });
+  expect(team.shards).toBe(3 * SHARDS_PER_STAR);
+  expect(s.progress[r.def.id]).toMatchObject({ wins: 1, stars: 3, best: 0, byMods: { 'coop-2:none': 14000 } });
+  expect(creditShift(s, r).tokens).toBe(0);
+  expect(s.progress[r.def.id]!.byMods).toEqual({ 'coop-2:none': 14000, none: 14000 });
+});

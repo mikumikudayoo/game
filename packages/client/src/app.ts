@@ -26,7 +26,7 @@ import { LocalDriver } from './driver.ts';
 import { NetClient, NetDriver, wsUrl } from './net.ts';
 import { cloud } from './sync.ts';
 import { creditShift } from './progress.ts';
-import { save, commit, record } from './store.ts';
+import { save, commit } from './store.ts';
 
 export class App {
   private game: GameScreen | null = null;
@@ -409,21 +409,8 @@ export class App {
     const key = room && `${room.id}:${room.round}`;
     if (slot >= 0 && key && key !== this.mp.creditedRound && level && offeredLevels().includes(level)) {
       this.mp.creditedRound = key;
-      const rec = record(r.def.id);
-      const profile = save();
-      rec.plays++;
-      profile.stats.played++;
-      profile.stats.playSeconds += r.time;
-      if (won) {
-        rec.wins++;
-        profile.stats.won++;
-        const stars = r.ranked ? r.score.stars : Math.min(1, r.score.stars);
-        profile.capsules.tokens += Math.max(0, stars - rec.stars);
-        rec.stars = Math.max(rec.stars, stars);
-        const category = `coop-${r.replay.players}:${checkModifiers(r.mods).key}`;
-        if (r.ranked) rec.byMods[category] = Math.max(rec.byMods[category] ?? 0, r.score.total);
-        credit = 'Team win saved to your campaign.';
-      }
+      creditShift(save(), r);
+      if (won) credit = 'Team win saved to your campaign.';
       commit(true);
     }
     this.endGame();
