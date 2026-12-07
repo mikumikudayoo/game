@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createGame, snapshot, stateHash, validateAction, type Action, type Sim, type TimedAction } from '@entropy/engine';
 import { loadLevel } from '@entropy/procgen';
-import { decode, encode, HASH_EVERY_TICKS, NET_VERSION, type ClientMsg, type ServerMsg } from '@entropy/protocol';
+import { decode, encode, MAX_FRAME_BYTES, HASH_EVERY_TICKS, NET_VERSION, type ClientMsg, type ServerMsg } from '@entropy/protocol';
 import { backoff, httpBase, NetClient, NetDriver, wsUrl, type Transport } from './net.ts';
 
 class FakeTransport implements Transport {
@@ -200,6 +200,24 @@ describe('NetDriver', () => {
     expect(sim.tick).toBe(40);
     expect(stateHash(sim)).toBe(stateHash(server));
   });
+
+  test('a late-game resume snapshot can exceed an incoming player message', () => {
+    const h = harness();
+    h.client.connect();
+    const transport = h.transports[0]!;
+    transport.open();
+    const definition = loadLevel(1000);
+    const server = createGame(definition, [], {}, 8);
+    const replica = createGame(definition, [], {}, 8);
+    server.step();
+    const sync: ServerMsg = { t: 'sync', upTo: server.tick, snap: snapshot(server) };
+    expect(encode(sync).length).toBeGreaterThan(MAX_FRAME_BYTES);
+    const driver = new NetDriver(replica, h.client, 0);
+    transport.receive(sync);
+    expect(replica.tick).toBe(server.tick);
+    expect(stateHash(replica)).toBe(stateHash(server));
+    driver.dispose();
+  }, 45000);
 
   test('issue validates, sends act, and reject reaches the callback', () => {
     const h = harness();
