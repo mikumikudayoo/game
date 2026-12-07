@@ -6,8 +6,8 @@ import { createGame, type ReplayData, type ScenarioDef, type Sim, checkModifiers
 import { Renderer, defaultView } from '@entropy/render';
 import { datacenter, lookOf } from '@entropy/content';
 import {
-  dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelNumber, loadLevel, newSeed, previewLevel, resolveScenario,
-  sandboxLevel, weeklyLevel,
+  dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, modeLock, newSeed, previewLevel,
+  resolveScenario, sandboxLevel, weeklyLevel,
 } from '@entropy/procgen';
 import type { SavedReplay } from '@entropy/protocol';
 import { campaignScreen } from './ui/campaign.ts';
@@ -214,6 +214,22 @@ export class App {
   challenge(code: string): void {
     const d = decodeChallenge(code);
     if (!d.ok) return this.modes();
+    // a shared link can point past what this player has met; say which level opens it
+    const s = save();
+    const lock = modeLock(d.id, (n) => (s.progress[levelId(n)]?.wins ?? 0) > 0);
+    if (lock) {
+      this.endGame();
+      this.startAttract();
+      this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'alertdialog', 'aria-label': 'Challenge not open yet' },
+        h('h1', null, 'Not open yet'),
+        h('p', null, `This challenge uses systems the campaign introduces by level ${lock}. It opens when you win level ${lock}.`),
+        h('div', { class: 'row-buttons' },
+          h('button', { class: 'btn primary', onclick: () => this.levels() }, 'Campaign'),
+          h('button', { class: 'btn', onclick: () => this.modes() }, 'Modes'),
+        ),
+      )));
+      return;
+    }
     this.prepare('Preparing the challenge…', () => {
       const m = resolveScenario(d.id);
       if (!m) return this.modes();

@@ -626,6 +626,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .mode-card .field input[type="text"] { font-family: var(--mono); text-transform: uppercase; }
 .mode-card .made { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .mode-card .made .code-row { justify-content: flex-start; }
+.mode-card.locked > h3, .mode-card.locked > p:not(.note), .mode-card.locked > .meta { opacity: 0.6; }
 
 /* ---------------------------------------------------------------- modifier picker */
 .mod-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }

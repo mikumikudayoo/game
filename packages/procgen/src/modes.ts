@@ -13,7 +13,7 @@
  *   custom:0420:k3x9          a fresh layout at level 420's difficulty
  */
 import { checkModifiers, hashString, MODIFIERS, Rng, type ScenarioDef } from '@entropy/engine';
-import { CHAPTERS, levelKind, MAIN_LEVELS, mechanicsAt as mechanicsFor } from './chapters.ts';
+import { CHAPTERS, introLevel, levelKind, MAIN_LEVELS, mechanicsAt as mechanicsFor } from './chapters.ts';
 import { GEN_VERSION, generateLevel } from './generate.ts';
 import { levelNumber, loadLevel, tuningFor } from './manifest.ts';
 import modeData from '../data/modes.validation.json' with { type: 'json' };
@@ -130,8 +130,8 @@ export interface ShiftPlan {
 export function dailyPlan(day: string): ShiftPlan {
   if (!DAY_RE.test(day)) throw new Error(`not a day: ${day}`);
   const rng = new Rng(`daily:${day}:g${GEN_VERSION}`);
-  // chapters 1–3 and a little beyond: short and approachable, but not the first steps
-  const n = ordinaryNear(25 + rng.int(275), 20);
+  // chapters 1 to 3: short and approachable, and open to most players within a few sessions
+  const n = ordinaryNear(15 + rng.int(186), 12);
   const mods = pickTwists({ mechanics: mechanicsFor(n) } as ScenarioDef, rng, 1, 1.4, 1.4);
   const rec = MODE_TUNING.genVersion === GEN_VERSION ? MODE_TUNING.daily[day] : undefined;
   return { n, mods, intensity: rec ?? guessIntensity(n, twistWeight(mods)), checked: rec !== undefined };
@@ -312,7 +312,34 @@ export function systemsLevel(id: string): number | null {
   const [kind, a] = id.split(':');
   if (kind === 'main' || kind === 'custom') return Number(a) || null;
   if (kind === 'endless' || kind === 'sandbox') return chapterMapLevel(Number(a));
+  if (kind === 'daily' && a && DAY_RE.test(a)) return dailyPlan(a).n;
+  if (kind === 'weekly' && a && WEEK_RE.test(a)) return weeklyPlan(a).n;
   return null;
+}
+
+// ------------------------------------------------------------------ gating
+
+/**
+ * The player has met a system once they have won the campaign level that
+ * introduces it. Returns the latest introduction at or before level n that
+ * is not won yet, or null when every system at n has been met.
+ *
+ * Modes outside the campaign use this so they never put a system in front
+ * of a player before the campaign has taught it.
+ */
+export function unmetIntro(n: number, wonLevel: (n: number) => boolean): number | null {
+  let need: number | null = null;
+  for (const m of mechanicsFor(n)) {
+    const at = introLevel(m);
+    if (at !== null && at <= n && !wonLevel(at)) need = Math.max(need ?? 0, at);
+  }
+  return need;
+}
+
+/** The campaign level to win before a mode id can be played, or null when it is open. */
+export function modeLock(id: string, wonLevel: (n: number) => boolean): number | null {
+  const n = systemsLevel(id);
+  return n === null ? null : unmetIntro(n, wonLevel);
 }
 
 /** Stable, cheap fingerprint of a definition, to notice when a rebuilt level differs from a recording. */

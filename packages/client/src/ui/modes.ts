@@ -2,8 +2,11 @@
  * Everything outside the campaign: daily and weekly shifts, endless,
  * sandbox and custom challenge codes. Daily and weekly shifts are optional
  * extras: missing one costs nothing, and there are no streaks to lose.
+ *
+ * Every mode only uses systems the campaign has already introduced to the
+ * player. Anything that would need more shows which level opens it.
  */
-import { CHAPTERS, chapterOf, dailyLevel, dayKey, decodeChallenge, encodeChallenge, levelId, MAIN, nextLevel, unlockedLevels, weekKey, weeklyLevel } from '@entropy/procgen';
+import { CHAPTERS, chapterMapLevel, chapterOf, dailyLevel, dailyPlan, dayKey, decodeChallenge, encodeChallenge, levelId, MAIN, modeLock, nextLevel, unlockedLevels, unmetIntro, weekKey, weeklyLevel, weeklyPlan } from '@entropy/procgen';
 import { fmtT } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import { save } from '../store.ts';
@@ -32,7 +35,9 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
   const s = save();
   const won = (id: string) => (s.progress[id]?.wins ?? 0) > 0;
   const open = unlockedLevels(won);
-  const openChapters = CHAPTERS.filter((c) => open.has(c.from));
+  const wonLevel = (n: number) => won(levelId(n));
+  const openChapters = CHAPTERS.filter((c) => unmetIntro(chapterMapLevel(c.id), wonLevel) === null);
+  const opensAt = (n: number) => `Opens when you win level ${n} in the campaign.`;
   const today = dayKey();
   const week = weekKey();
 
@@ -41,19 +46,28 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     const key = kind === 'daily' ? today : week;
     const id = `${kind}:${key}`;
     const best = s.daily[id] ?? 0;
+    const plan = kind === 'daily' ? dailyPlan(today) : weeklyPlan(week);
+    const lock = unmetIntro(plan.n, wonLevel);
     const title = h('h3', null, kind === 'daily' ? 'Daily shift' : 'Weekly crisis');
-    const sub = h('p', null, '…');
+    const sub = h('p', null, lock ? `Uses the systems of campaign level ${plan.n}.` : '…');
     const twist = h('div', { class: 'chips' });
-    setTimeout(() => {
-      const m = kind === 'daily' ? dailyLevel(today, { preview: true }) : weeklyLevel(week, { preview: true });
-      sub.textContent = `${m.def.title.replace(/^(Daily|Weekly) · /, '')}. Uses systems from chapter ${chapterOf(m.def.level ?? 1).id}.`;
-      twist.append(...m.mods.map((x) => h('span', { class: 'chip hot' }, modNames([x]))));
-    }, 0);
-    return h('section', { class: 'card panel mode-card' },
+    if (!lock) {
+      setTimeout(() => {
+        const m = kind === 'daily' ? dailyLevel(today, { preview: true }) : weeklyLevel(week, { preview: true });
+        sub.textContent = `${m.def.title.replace(/^(Daily|Weekly) · /, '')}. Uses systems from chapter ${chapterOf(m.def.level ?? 1).id}.`;
+        twist.append(...m.mods.map((x) => h('span', { class: 'chip hot' }, modNames([x]))));
+      }, 0);
+    }
+    const note = lock
+      ? opensAt(lock)
+      : best
+        ? `Your best: ${best.toLocaleString()}`
+        : kind === 'daily' ? 'Same map for everyone today. First win gives a capsule token.' : 'Bigger and meaner. First win gives a capsule token.';
+    return h('section', { class: `card panel mode-card${lock ? ' locked' : ''}` },
       h('div', { class: 'meta' }, kind === 'daily' ? `Today · ${today}` : `This week · ${week}`),
       title, sub, twist,
-      h('p', { class: 'note' }, best ? `Your best: ${best.toLocaleString()}` : kind === 'daily' ? 'Same map for everyone today. First win gives a capsule token.' : 'Bigger and meaner. First win gives a capsule token.'),
-      h('button', { class: 'btn primary', onclick: () => { audio.click(); kind === 'daily' ? cb.daily(today) : cb.weekly(week); } }, icon('play'), 'Play'),
+      h('p', { class: 'note' }, note),
+      h('button', { class: 'btn primary', disabled: lock ? true : undefined, onclick: () => { audio.click(); kind === 'daily' ? cb.daily(today) : cb.weekly(week); } }, icon('play'), lock ? 'Not open yet' : 'Play'),
     );
   };
 
@@ -73,21 +87,23 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
   };
   endSel.addEventListener('change', showBest);
   showBest();
-  const endless = h('section', { class: 'card panel mode-card' },
+  // the first chapter whose systems are not all met yet, for the "opens when" line
+  const mapLock = openChapters.length ? null : unmetIntro(chapterMapLevel(1), wonLevel);
+  const endless = h('section', { class: `card panel mode-card${mapLock ? ' locked' : ''}` },
     h('div', { class: 'meta' }, 'Survival'),
     h('h3', null, 'Endless'),
     h('p', null, 'A fresh map every run. Hold on as long as public trust lasts.'),
-    h('div', { class: 'field' }, h('label', { for: 'endless-ch' }, 'Systems up to'), endSel),
-    endBest,
-    h('button', { class: 'btn primary', onclick: () => { audio.click(); cb.endless(Number(endSel.value)); } }, icon('infinity'), 'Start'),
+    mapLock ? h('p', { class: 'note' }, opensAt(mapLock)) : h('div', { class: 'field' }, h('label', { for: 'endless-ch' }, 'Systems up to'), endSel),
+    mapLock ? null : endBest,
+    h('button', { class: 'btn primary', disabled: mapLock ? true : undefined, onclick: () => { audio.click(); cb.endless(Number(endSel.value)); } }, icon('infinity'), mapLock ? 'Not open yet' : 'Start'),
   );
   const sbSel = chapterSelect('Systems for sandbox', 'sandbox-ch');
-  const sandbox = h('section', { class: 'card panel mode-card' },
+  const sandbox = h('section', { class: `card panel mode-card${mapLock ? ' locked' : ''}` },
     h('div', { class: 'meta' }, 'No failure'),
     h('h3', null, 'Sandbox'),
     h('p', null, 'Cut lines, trip plants and start storms yourself, then follow what breaks next. Nothing here can end the run.'),
-    h('div', { class: 'field' }, h('label', { for: 'sandbox-ch' }, 'Systems up to'), sbSel),
-    h('button', { class: 'btn', onclick: () => { audio.click(); cb.sandbox(Number(sbSel.value)); } }, icon('sandbox'), 'Open sandbox'),
+    mapLock ? h('p', { class: 'note' }, opensAt(mapLock)) : h('div', { class: 'field' }, h('label', { for: 'sandbox-ch' }, 'Systems up to'), sbSel),
+    h('button', { class: 'btn', disabled: mapLock ? true : undefined, onclick: () => { audio.click(); cb.sandbox(Number(sbSel.value)); } }, icon('sandbox'), mapLock ? 'Not open yet' : 'Open sandbox'),
   );
 
   // ---------------------------------------------------------------- challenges
@@ -97,6 +113,13 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     const d = decodeChallenge(codeIn.value);
     if (!d.ok) {
       codeMsg.textContent = d.error ?? 'That code does not work.';
+      codeMsg.classList.add('bad');
+      audio.reject();
+      return;
+    }
+    const lock = modeLock(d.id, wonLevel);
+    if (lock) {
+      codeMsg.textContent = `This code uses systems you have not met yet. ${opensAt(lock)}`;
       codeMsg.classList.add('bad');
       audio.reject();
       return;
@@ -114,6 +137,11 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     const n = Math.round(Number(levelIn.value));
     if (!open.has(n)) {
       made.append(h('p', { class: 'note bad' }, `Level ${n} is not open for you yet.`));
+      return;
+    }
+    const lock = unmetIntro(n, wonLevel);
+    if (lock) {
+      made.append(h('p', { class: 'note bad' }, opensAt(lock)));
       return;
     }
     const code = encodeChallenge({ id: levelId(n), mods: draftMods });
