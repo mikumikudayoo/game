@@ -56,6 +56,14 @@ export interface ViewState {
   noEdgeMarkers: boolean;
   /** cosmetic choices: never used for anything that carries meaning */
   look: Look;
+  /**
+   * Wordless hint (client nudge.ts): a light running along `chain` from the
+   * symptom to the root cause, or a ring closing on the last entry. `age` is
+   * seconds since the current cycle began.
+   */
+  nudge: { kind: 'trace' | 'tap'; chain: Ref[]; age: number } | null;
+  /** node types and link kinds the player has not met before: drawn with a small glint */
+  fresh: Set<string> | null;
 }
 
 export interface Look {
@@ -74,7 +82,7 @@ export function defaultView(): ViewState {
   return {
     selected: NONE, hover: NONE, trace: null, pings: [], cursors: [], ghost: null, drag: null,
     hints: 'full', reducedMotion: false, colorblind: false, staleHidden: false, textScale: 1, spotlight: NONE,
-    status: null, noEdgeMarkers: false, look: defaultLook(),
+    status: null, noEdgeMarkers: false, look: defaultLook(), nudge: null, fresh: null,
   };
 }
 
@@ -248,6 +256,8 @@ export class Renderer {
     this.traceOverlay(sim, view);
     this.nodes(sim, now, view);
     this.crews(sim, now, view);
+    this.freshDraw(sim, view, now);
+    this.nudgeDraw(sim, view);
     this.fx.draw(ctx, view.reducedMotion);
     this.ghost(view);
     this.pingsDraw(view, now);
@@ -755,6 +765,124 @@ export class Renderer {
         ctx.lineDashOffset = 0;
       }
     }
+  }
+
+  /** A small four-point glint on components of a kind the player has not met yet. */
+  private freshDraw(sim: Sim, view: ViewState, now: number): void {
+    const fresh = view.fresh;
+    if (!fresh || !fresh.size) return;
+    const ctx = this.ctx;
+    const z = this.camera.zoom;
+    const star = (x: number, y: number, phase: number) => {
+      const k = view.reducedMotion ? 0.8 : 0.55 + 0.45 * Math.sin(now * 2.2 + phase);
+      const r = (7 + 3 * k) / Math.sqrt(z);
+      ctx.fillStyle = rgba('#ffffff', 0.35 + 0.5 * k);
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.quadraticCurveTo(x, y, x, y + r);
+      ctx.quadraticCurveTo(x, y, x - r, y);
+      ctx.quadraticCurveTo(x, y, x, y - r);
+      ctx.fill();
+    };
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i]!;
+      if (!fresh.has(n.t)) continue;
+      star(n.x + 20, n.y - 20, i * 1.7);
+    }
+    for (let j = 0; j < sim.links.length; j++) {
+      const l = sim.links[j]!;
+      if (!fresh.has(l.k)) continue;
+      const p = sim.refPos(LINK_BASE + j);
+      star(p.x, p.y - 12, j * 2.3);
+    }
+  }
+
+  /** Wordless hint: a light along the blame chain toward the root, or a ring closing on it. */
+  private nudgeDraw(sim: Sim, view: ViewState): void {
+    const n = view.nudge;
+    if (!n || !n.chain.length) return;
+    const ctx = this.ctx;
+    const z = this.camera.zoom;
+    const pts = n.chain.map((r) => sim.refPos(r));
+    const end = pts[pts.length - 1]!;
+    const ring = (x: number, y: number, r: number, a: number, w = 2.5) => {
+      if (a <= 0) return;
+      ctx.strokeStyle = rgba('#ffffff', Math.min(1, a));
+      ctx.lineWidth = w / z;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    if (n.kind === 'tap') {
+      const CLOSE = 0.7;
+      if (view.reducedMotion) {
+        ring(end.x, end.y, 34, n.age < 1.4 ? 0.85 : 0);
+        return;
+      }
+      if (n.age < CLOSE) {
+        const k = n.age / CLOSE;
+        ring(end.x, end.y, 70 - 38 * (1 - (1 - k) * (1 - k)), 0.25 + 0.65 * k);
+      } else if (n.age < CLOSE + 0.4) {
+        const k = (n.age - CLOSE) / 0.4;
+        ring(end.x, end.y, 32, 0.9 * (1 - k));
+        ctx.fillStyle = rgba('#ffffff', 0.45 * (1 - k));
+        ctx.beginPath();
+        ctx.arc(end.x, end.y, 12 + 6 * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+    // trace
+    if (pts.length < 2) {
+      ring(end.x, end.y, 34, n.age < 1.4 ? 0.7 : 0);
+      return;
+    }
+    const RUN = 1.5;
+    const FADE = 0.6;
+    if (view.reducedMotion) {
+      // no movement: the path brightens once and fades
+      const a = Math.max(0, 1 - n.age / 2) * 0.7;
+      if (a <= 0) return;
+      ctx.strokeStyle = rgba('#ffffff', a);
+      ctx.lineWidth = 3 / z;
+      ctx.beginPath();
+      ctx.moveTo(pts[0]!.x, pts[0]!.y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
+      ctx.stroke();
+      ring(end.x, end.y, 34, a);
+      return;
+    }
+    if (n.age > RUN + FADE) return;
+    const lens: number[] = [];
+    let total = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const d = Math.hypot(pts[i + 1]!.x - pts[i]!.x, pts[i + 1]!.y - pts[i]!.y);
+      lens.push(d);
+      total += d;
+    }
+    const at = (u: number) => {
+      let d = Math.max(0, Math.min(1, u)) * total;
+      for (let i = 0; i < lens.length; i++) {
+        if (d <= lens[i]! || i === lens.length - 1) {
+          const k = lens[i]! > 0 ? Math.min(1, d / lens[i]!) : 1;
+          return { x: pts[i]!.x + (pts[i + 1]!.x - pts[i]!.x) * k, y: pts[i]!.y + (pts[i + 1]!.y - pts[i]!.y) * k };
+        }
+        d -= lens[i]!;
+      }
+      return end;
+    };
+    const u = Math.min(1, n.age / RUN);
+    const head = 1 - (1 - u) * (1 - u);
+    const fade = n.age > RUN ? 1 - (n.age - RUN) / FADE : 1;
+    const prev = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = 'lighter';
+    for (let k = 7; k >= 0; k--) {
+      const p = at(head - k * 0.03);
+      this.drawGlow(p.x, p.y, 24 - k * 2, '#ffffff', (1 - k / 8) * 0.55 * fade);
+    }
+    ctx.globalCompositeOperation = prev;
+    if (n.age > RUN) ring(end.x, end.y, 28 + (n.age - RUN) * 50, fade);
   }
 
   private ghost(view: ViewState): void {

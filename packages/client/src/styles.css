@@ -321,6 +321,14 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .radial button:hover { border-color: var(--accent); }
 @keyframes pop { from { transform: scale(0.4); opacity: 0; } }
 .reduced .radial button { animation: none; }
+/* nudge: the suggested action breathes when the root cause is selected and nothing happens */
+.radial button.hot.nudge { animation: nudge-pulse 1.1s ease-in-out infinite; }
+.radial button.hot.nudge-mark { outline: 2px solid #fff; outline-offset: 3px; }
+@keyframes nudge-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(255, 107, 44, 0.18), 0 4px 18px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: 0 0 0 9px rgba(255, 255, 255, 0.28), 0 4px 18px rgba(0, 0, 0, 0.5); }
+}
+@media (prefers-reduced-motion: reduce) { .radial button.hot.nudge { animation: none; outline: 2px solid #fff; outline-offset: 3px; } }
 
 /* toasts */
 .toasts {

@@ -63,6 +63,18 @@ export class Radial {
     }
   }
 
+  /**
+   * Draw attention to the suggested action (the nudge's last step): 'pulse'
+   * animates it, 'mark' outlines it without motion, null clears both.
+   */
+  nudge(mode: 'pulse' | 'mark' | null): void {
+    const hot = this.buttons.find((b) => b.classList.contains('hot') && !b.classList.contains('blocked'));
+    for (const b of this.buttons) {
+      b.classList.toggle('nudge', mode === 'pulse' && b === hot);
+      b.classList.toggle('nudge-mark', mode === 'mark' && b === hot);
+    }
+  }
+
   trigger(i: number): boolean {
     const b = this.buttons[i];
     if (!b) return false;

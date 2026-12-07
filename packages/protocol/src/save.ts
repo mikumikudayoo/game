@@ -95,6 +95,8 @@ export interface SaveData {
   daily: Record<string, number>;
   /** highest campaign manifest size seen, to announce new levels */
   manifestSeen: number;
+  /** node types and link kinds the player has played with; others get a small "new" glint */
+  seen: string[];
 }
 
 export function defaultSettings(): Settings {
@@ -134,6 +136,7 @@ export function defaultSave(now = Date.now()): SaveData {
     replays: [],
     daily: {},
     manifestSeen: 0,
+    seen: [],
   };
 }
 
@@ -217,6 +220,7 @@ function sanitize(raw: Json): SaveData {
     replays: Array.isArray(raw.replays) ? (raw.replays as SavedReplay[]).filter((r) => r && typeof r.id === 'string').slice(0, 30) : [],
     daily: typeof raw.daily === 'object' && raw.daily ? (raw.daily as Record<string, number>) : {},
     manifestSeen: num(raw.manifestSeen, 0, 0),
+    seen: Array.isArray(raw.seen) ? [...new Set((raw.seen as unknown[]).filter((x): x is string => typeof x === 'string' && x.length <= 40))].slice(0, 400) : [],
   };
 }
 
@@ -263,6 +267,7 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
   }
   out.capsules.opened = Math.max(a.capsules.opened, b.capsules.opened);
   out.manifestSeen = Math.max(a.manifestSeen, b.manifestSeen);
+  out.seen = [...new Set([...a.seen, ...b.seen])];
   out.v = SAVE_VERSION;
   return out;
 }

@@ -20,13 +20,14 @@ import { audio } from './audio.ts';
 import { LocalDriver, type Driver } from './driver.ts';
 import { Gestures } from './input.ts';
 import { Tutorial } from './tutorial.ts';
+import { Nudger, nudgeDelay } from './nudge.ts';
 import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
 import { closePopover, mechanicMark, termText } from './ui/help.ts';
 import { Radial } from './ui/radial.ts';
 import { actionsFor, crewTaskFor, type UiAction } from './ui/actions.ts';
 import { h, icon } from './ui/dom.ts';
-import { save } from './store.ts';
+import { commit, save } from './store.ts';
 import { StatusDelay } from './delay.ts';
 import { RewindBuffer, REWIND_S, rewindAllowed } from './rewind.ts';
 
@@ -76,6 +77,7 @@ export class GameScreen {
   private radial: Radial;
   private gestures: Gestures;
   private tutorial: Tutorial | null = null;
+  private nudger: Nudger | null = null;
   private speed = 1;
   private modSpeed = 1;
   private multiplier = 1;
@@ -141,6 +143,8 @@ export class GameScreen {
     }
     host.append(this.root);
     if (cfg.def.tutorial?.length && !cfg.watch) this.tutorial = new Tutorial(cfg.def.tutorial, this.sim);
+    if (!cfg.watch && !this.sim.params.sandbox) this.nudger = new Nudger(this.sim, nudgeDelay(cfg.def));
+    if (!cfg.watch) this.markFresh();
 
     this.gestures = new Gestures(canvas, {
       tap: (x, y, touch) => this.tap(x, y, touch),
@@ -307,6 +311,12 @@ export class GameScreen {
     this.view.cursors = this.driver.cursors();
     this.view.pings = this.driver.pings();
     if (this.holdRef !== NONE) this.view.trace = this.traceDeps(this.holdRef);
+    if (this.nudger) {
+      const running = !this.intro && !this.menuEl && !this.defeat && this.speed > 0;
+      this.nudger.update(dt, running, this.view.selected, this.view.hints);
+      this.view.nudge = this.nudger.view;
+      this.radial.nudge(this.nudger.pulse && !this.view.reducedMotion ? 'pulse' : this.nudger.pulse ? 'mark' : null);
+    }
     this.renderer.draw(sim, this.view, t / 1000, dt);
     // radial follows the selection on screen
     const sel = this.view.selected;
@@ -414,8 +424,46 @@ export class GameScreen {
     }
   }
 
+  /**
+   * Component kinds the player has not met get a small glint until one of
+   * them is selected or the shift ends. A brand-new player has met nothing,
+   * so on the very first map nothing is marked as new.
+   */
+  private markFresh(): void {
+    const s = save();
+    const kinds = new Set([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
+    if (!s.seen.length) {
+      s.seen = [...kinds];
+      commit();
+      return;
+    }
+    const seen = new Set(s.seen);
+    const fresh = new Set([...kinds].filter((k) => !seen.has(k)));
+    this.view.fresh = fresh.size ? fresh : null;
+  }
+
+  /** Remember the kinds on this map as met. */
+  private meet(kinds: Iterable<string>): void {
+    const s = save();
+    const seen = new Set(s.seen);
+    let added = false;
+    for (const k of kinds) {
+      if (!seen.has(k)) {
+        seen.add(k);
+        added = true;
+      }
+      this.view.fresh?.delete(k);
+    }
+    if (this.view.fresh && !this.view.fresh.size) this.view.fresh = null;
+    if (added) {
+      s.seen = [...seen];
+      commit();
+    }
+  }
+
   private finish(status: 'won' | 'lost', reason: string): void {
     if (this.ended) return;
+    if (!this.cfg.watch) this.meet([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
     if (status === 'won') audio.won();
     else audio.lost();
     audio.ambience(0, false);
@@ -513,6 +561,7 @@ export class GameScreen {
     }
     if (r === NONE) return;
     this.holdRef = r;
+    this.nudger?.touch();
     if (save().settings.haptics) navigator.vibrate?.(10);
   }
 
@@ -539,6 +588,7 @@ export class GameScreen {
     if (r !== this.view.selected && r !== NONE) {
       audio.select();
       this.tutorial?.note('selected');
+      if (this.view.fresh) this.meet([r >= LINK_BASE ? this.sim.links[r - LINK_BASE]!.k : this.sim.nodes[r]!.t]);
     }
     this.view.selected = r;
     this.inspector.show(r);
@@ -588,6 +638,7 @@ export class GameScreen {
       return;
     }
     this.tutorial?.note('action');
+    this.nudger?.touch();
     if (action.t === 'dispatch') {
       this.tutorial?.note('dispatched');
       audio.dispatch();
