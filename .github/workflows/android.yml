@@ -49,6 +49,7 @@ jobs:
       - run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "platform-tools"
       - run: bun install --frozen-lockfile
       - run: bun run android:apk
+      - run: cd android && ./gradlew :app:assembleDebugAndroidTest
       - name: Check package and signature
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -78,15 +79,12 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          script: |
-            adb shell svc wifi disable
-            adb shell svc data disable
-            cd android && ./gradlew :app:connectedDebugAndroidTest
+          script: ./android/test-installed-apk.sh
       - name: Confirm the emulator-tested APK matches the uploaded build
         run: sha256sum -c android-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-device-test
-          path: android/app/build/reports/androidTests/connected/
+          path: android/device-test-results/
           if-no-files-found: ignore
