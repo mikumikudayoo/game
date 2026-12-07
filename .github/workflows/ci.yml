@@ -37,5 +37,6 @@ jobs:
           preview_pid=$!
           trap 'kill "$preview_pid"' EXIT
           curl --retry 8 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:4173/ > /dev/null
+          bun packages/testkit/src/pwa-install.ts
           bun packages/testkit/src/community-e2e.ts
           bun packages/testkit/src/mobile-ui.ts
