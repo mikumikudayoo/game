@@ -87,10 +87,12 @@ async function campaign(): Promise<number> {
   const report = reportAt >= 0 ? createWriteStream(rest[reportAt + 1]!) : null;
   const t0 = performance.now();
   const failures: CampaignCheck[] = [];
+  const batchSize = Math.min(4, Math.ceil(levels.length / jobs));
   let next = 0, done = 0, casualWins = 0;
   const worker = async () => {
     while (next < levels.length) {
-      const batch = levels.slice(next, next += 4);
+      const batch = levels.slice(next, next + batchSize);
+      next += batch.length;
       const proc = Bun.spawn([process.execPath, import.meta.path, 'campaign', '--worker', '--levels', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
       const output = await new Response(proc.stdout).text();
       if (await proc.exited !== 0) throw new Error(`Validation worker failed on levels ${batch.join(',')}`);
