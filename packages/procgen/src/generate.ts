@@ -738,9 +738,9 @@ function objectives(c: Ctx): ObjectiveDef[] {
   return out;
 }
 
-// These short shifts cover one maintenance call even when redundant paths keep
+// These shifts include one outstanding maintenance call even when redundant paths keep
 // aggregate uptime high. The incident's named equipment must return to work.
-const FIELD_REPAIRS = new Set([11, 12, 23, 29, 52, 65, 102, 204]);
+const FIELD_REPAIRS = new Set([11, 12, 23, 29, 52, 65, 102, 204, 933]);
 
 function addFieldRepair(c: Ctx): void {
   const def = c.b.def;
