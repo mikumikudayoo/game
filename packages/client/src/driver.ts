@@ -41,6 +41,9 @@ export class LocalDriver implements Driver {
     return this.sim.queue({ ...a, p: 0 });
   }
 
+  /** Runs immediately before each fixed tick, independent of render frame rate. */
+  protected beforeStep(): void {}
+
   advance(frameDt: number, speed: number): number {
     const dt = this.sim.dt;
     this.acc += Math.min(0.25, frameDt) * speed;
@@ -48,6 +51,7 @@ export class LocalDriver implements Driver {
     // cap steps per frame so a slow device degrades to slow motion, not a freeze
     const max = Math.max(4, Math.ceil(speed * 3));
     while (this.acc >= dt && n < max && this.sim.status === 'running') {
+      this.beforeStep();
       this.sim.step();
       this.acc -= dt;
       n++;

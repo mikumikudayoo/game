@@ -31,7 +31,7 @@ import { commit, save } from './store.ts';
 import { StatusDelay } from './delay.ts';
 import { RewindBuffer, REWIND_S, rewindAllowed } from './rewind.ts';
 
-export type Mode = 'campaign' | 'quick' | 'endless' | 'sandbox' | 'daily' | 'weekly' | 'challenge' | 'replay' | 'coop' | 'versus';
+export type Mode = 'campaign' | 'quick' | 'endless' | 'sandbox' | 'daily' | 'weekly' | 'challenge' | 'replay' | 'coop' | 'versus' | 'spectator';
 
 export interface GameResult {
   status: 'won' | 'lost';
@@ -144,7 +144,7 @@ export class GameScreen {
     host.append(this.root);
     if (cfg.def.tutorial?.length && !cfg.watch) this.tutorial = new Tutorial(cfg.def.tutorial, this.sim);
     if (!cfg.watch && !this.sim.params.sandbox) this.nudger = new Nudger(this.sim, nudgeDelay(cfg.def));
-    if (!cfg.watch) this.markFresh();
+    if (!cfg.watch && cfg.mode !== 'spectator') this.markFresh();
 
     this.gestures = new Gestures(canvas, {
       tap: (x, y, touch) => this.tap(x, y, touch),
@@ -279,6 +279,8 @@ export class GameScreen {
     this.root.append(this.intro);
     (this.intro.querySelector('.btn.primary') as HTMLElement | null)?.focus();
   }
+
+  get currentSpeed(): number { return this.speed; }
 
   setSpeed(v: number): void {
     if (v === 0 && !this.driver.canPause) return;
@@ -463,7 +465,7 @@ export class GameScreen {
 
   private finish(status: 'won' | 'lost', reason: string): void {
     if (this.ended) return;
-    if (!this.cfg.watch) this.meet([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
+    if (!this.cfg.watch && this.cfg.mode !== 'spectator') this.meet([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
     if (status === 'won') audio.won();
     else audio.lost();
     audio.ambience(0, false);
@@ -472,6 +474,7 @@ export class GameScreen {
     const replay = recordReplay(sim, this.cfg.mods);
     // let the last frame breathe before the results screen
     setTimeout(() => {
+      if (!this.root.isConnected) return;
       this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked, rewinds: this.rewindBuf?.count });
     }, this.view.reducedMotion ? 200 : 1400);
     this.ended = true;
