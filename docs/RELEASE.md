@@ -14,6 +14,8 @@ The original finale omitted control-network links to its SCADA equipment. The re
 
 Save keys follow stable campaign and level IDs. Layout seeds retain generator version 2. Scenario content has a separate version and replay fingerprint. Tests append chapter 13, generate level 1001, migrate a save and play an imported data-only pack offline. [Authoring and expansion](CAMPAIGNS.md)
 
+The tuned archive covers 400 daily challenges, December 7, 2026 through January 10, 2028, and 60 weekly challenges, 2026-W50 through 2028-W04. Each published variant has an observed expert win and idle loss. All 460 final definitions passed quiet health, compatibility and introduction-order checks. A seed supplies replayable challenges outside that window. There is no attendance streak.
+
 ## Client and multiplayer
 
 | Area | Verified behavior |
