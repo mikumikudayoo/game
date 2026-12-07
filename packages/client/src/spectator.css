@@ -13,10 +13,13 @@
 .spectator-setup a { color: var(--accent); text-align: center; }
 .spectator-result { text-align: center; }
 .spectator-result small { color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
-.spectator-controls { position: absolute; left: max(9px, env(safe-area-inset-left)); bottom: 8px; padding: 0 8px; font: 12px var(--mono); z-index: 4; }
+.spectator-controls { position: relative; padding: 0 7px; font: 12px var(--mono); z-index: 4; }
 .spectator-controls summary { min-height: 32px; line-height: 32px; cursor: pointer; color: var(--accent); }
-.spectator-controls div { display: flex; align-items: center; gap: 4px; padding: 2px 0 6px; }
-.spectator-controls .btn { font-size: 12px; min-height: 34px; }
+.spectator-controls div {
+  display: flex; align-items: center; gap: 4px; padding: 5px; position: absolute; top: calc(100% + 6px); left: 0;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 4px 16px #0009;
+}
+.spectator-controls .btn { width: auto; font-size: 12px; min-height: 34px; }
 .spectator-diagnostics { position: absolute; bottom: 49px; left: 9px; padding: 5px 8px; font: 12px var(--mono); pointer-events: none !important; }
 .spectator-pointer, .spectator-ripple { pointer-events: none !important; position: absolute; z-index: 4; }
 .spectator-pointer {

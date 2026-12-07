@@ -215,7 +215,8 @@ export function mountSpectator(): void {
       h('summary', null, `L${level} · ${controller}`),
       h('div', null, pause, picker, h('button', { class: 'btn', onclick: () => setDiagnostics(!diagnostics) }, 'Diagnostics'),
         h('button', { class: 'btn', onclick: setup }, 'Setup')));
-    host.append(controls, info);
+    game.root.querySelector<HTMLElement>('.hud-top .speed')!.replaceChildren(controls);
+    host.append(info);
     function frame(): void {
       if (!game) return;
       pointer?.frame();
