@@ -9,13 +9,13 @@
  */
 import { calibrate } from './calibrate.ts';
 import { analyseImpact } from './impact.ts';
-import { registry, Rng, type EventDef, type ObjectiveDef, type ScenarioDef, type TutorialStep } from '@entropy/engine';
+import { registry, Rng, type EventDef, type ObjectiveDef, type ScenarioDef, type UnitDef } from '@entropy/engine';
 import { ScenarioBuilder } from '@entropy/content';
 import { chapterOf, difficultyAt, introducedAt, levelKind, mechanicsAt, type LevelKind } from './chapters.ts';
 import { DISTRICTS, HOSPITALS, REGIONS } from './names.ts';
 
 /** Bump when generator output changes for the same inputs. Old saves keep their progress (ids are stable). */
-export const GEN_VERSION = 1;
+export const GEN_VERSION = 2;
 
 export interface GenOptions {
   attempt?: number;
@@ -275,11 +275,15 @@ function datacenter(c: Ctx, R: Region): void {
   const hosts: string[] = [];
   const consensus = M.has('consensus') && nS >= 3;
   for (let s = 0; s < nS; s++) {
-    const units: { svc: string; cluster?: string }[] = [{ svc: 'app' }];
+    const units: UnitDef[] = [{ svc: 'app' }];
     if (consensus && s < 3) units.push({ svc: 'db', cluster: `users${R.id}` });
     if (M.has('auth') && (s === nS - 1 || s === nS - 2)) units.push({ svc: 'auth' });
     if (M.has('cache') && s === 1) units.push({ svc: 'cache' });
-    const certExp = M.has('certs') ? (s === 0 && rng.chance(0.7) ? Math.round(40 + rng.float() * 60) : 600 + rng.int(400)) : undefined;
+    // in the certificates lesson the first rack's certificate always runs out early
+    const lesson = c.kind === 'intro' && introducedAt(c.n).includes('certs');
+    const certExp = M.has('certs') ? (s === 0 && (lesson || rng.chance(0.7)) ? Math.round(40 + rng.float() * (lesson ? 25 : 60)) : 600 + rng.int(400)) : undefined;
+    // in the key rotation lesson the auth keys start worn
+    if (c.kind === 'intro' && introducedAt(c.n).includes('keys')) for (const u of units) if (u.svc === 'auth') u.keyAge = 0.72;
     const id = add(c, R, `srv${R.id}_${s}`, 'server', 0.82 + (s % 2) * 0.1, 0.25 + Math.floor(s / 2) * 0.22, {
       name: `Rack ${R.id + 1}.${s + 1}`, units, certExp, issuer: M.has('certs') ? 'ica' : undefined,
       drift: M.has('time') ? Math.round((0.01 + rng.float() * 0.02) * 1000) / 1000 : undefined,
@@ -505,11 +509,122 @@ function sizeGeneration(c: Ctx): void {
 
 // ------------------------------------------------------------------ incidents
 
+/**
+ * The incident a mechanic's lesson is built around. Variant 0 targets the
+ * focus component; higher variants pick another component of the same type
+ * when there is one, so the repeat is recognisably the same problem in a
+ * new place.
+ */
+function lessonEvent(c: Ctx, m: string, variant: number, t: number): EventDef | null {
+  const alt = (id: string | undefined): string | undefined => {
+    if (!id || variant === 0) return id;
+    const type = c.types.get(id);
+    const same = c.b.def.nodes.filter((x) => x.type === type && x.id !== id).map((x) => x.id);
+    return same.length ? same[(variant - 1) % same.length] : id;
+  };
+  const f = alt(c.focus[m]);
+  switch (m) {
+    case 'trunks':
+    case 'cells':
+    case 'web':
+    case 'dns':
+    case 'routing':
+    case 'compute':
+    case 'cooling':
+    case 'lb':
+    case 'cache':
+    case 'satellite':
+    case 'broadcast':
+    case 'scada':
+    case 'water':
+    case 'international':
+    case 'monitoring':
+    case 'auth':
+    case 'time':
+    case 'consensus':
+    case 'replication':
+    case 'wear':
+      return f ? { t, kind: 'damage', node: f, amount: 1 } : null;
+    case 'power':
+    case 'storage':
+    case 'shedding':
+    case 'priority':
+    case 'backup':
+    case 'blackstart': {
+      const p = c.plants[variant % Math.max(1, c.plants.length)];
+      return p ? { t, kind: 'trip', node: p } : null;
+    }
+    case 'flow': {
+      const ties = c.cuttable.filter((l) => l.startsWith('power-sub'));
+      const tie = ties[variant % Math.max(1, ties.length)];
+      return tie ? { t, kind: 'cut', link: tie } : null;
+    }
+    case 'queues':
+      // a burst of demand: the queue grows faster than it drains
+      return { t, kind: 'surge', region: 0, dur: 30, mult: 1.8, svc: 'web' };
+    case 'memory':
+    case 'virtualization': {
+      const sv = c.servers[variant % Math.max(1, c.servers.length)];
+      return sv ? { t, kind: 'deploy', node: sv, svc: 'app' } : null;
+    }
+    case 'chain':
+      return c.ica ? { t, kind: 'revoke', node: c.ica } : null;
+    case 'integrity': {
+      const st = c.b.def.nodes.filter((x) => x.type === 'storage').map((x) => x.id);
+      const id = st[variant % Math.max(1, st.length)] ?? c.focus.integrity;
+      return id ? { t, kind: 'corrupt', node: id, amount: 0.4 } : null;
+    }
+    case 'srlg': {
+      const g = c.srlgs[variant % Math.max(1, c.srlgs.length)];
+      return g ? { t, kind: 'srlgCut', srlg: g } : null;
+    }
+    case 'deadlock':
+      return f ? { t, kind: 'damage', node: f, amount: 1 } : null;
+    default:
+      // certs and keys teach through timers set in the starting state, not through an event
+      return null;
+  }
+}
+
+/** Mechanics introduced in the last few levels before n (not at n itself). */
+function recentIntros(n: number, span = 3): string[] {
+  const out: string[] = [];
+  for (let k = Math.max(1, n - span); k < n; k++) out.push(...introducedAt(k));
+  return out;
+}
+
+/**
+ * An intro level is a short lesson in three beats:
+ *  1. the new system fails on its own, early, with nothing else going on;
+ *  2. the same failure again, somewhere else, once the first is understood;
+ *  3. the new failure together with an ordinary one the player already knows.
+ * No random extras: everything that happens is part of the lesson.
+ */
+function lessonSchedule(c: Ctx, duration: number): EventDef[] {
+  const { rng } = c;
+  const ev: EventDef[] = [];
+  const intro = introducedAt(c.n);
+  const t1 = 10 + rng.int(4);
+  const t2 = Math.round(duration * 0.42);
+  const t3 = Math.round(duration * 0.7);
+  intro.forEach((m, k) => {
+    const a = lessonEvent(c, m, 0, t1 + k * 6);
+    const b = lessonEvent(c, m, 1, t2 + k * 6);
+    const d = lessonEvent(c, m, 2, t3 + 4 + k * 6);
+    for (const e of [a, b, d]) if (e) ev.push(e);
+  });
+  // the familiar half of the combination beat
+  if (c.cuttable.length) ev.push({ t: t3, kind: 'cut', link: c.cuttable[rng.int(c.cuttable.length)]! });
+  return ev.filter((e) => e.t > 0 && e.t < duration - 6).sort((a, b) => a.t - b.t);
+}
+
 function schedule(c: Ctx, duration: number): EventDef[] {
   const { rng, d, M, n } = c;
+  if (c.kind === 'intro' && n > 1) return lessonSchedule(c, duration);
   const ev: EventDef[] = [];
+  const fresh = recentIntros(n).filter((m) => M.has(m));
   const boss = c.kind === 'crisis' || c.kind === 'finale';
-  const count = Math.max(1, Math.round((2 + d * 14 + (c.regions.length - 1) * 2) * (boss ? 1.4 : 1) * (c.kind === 'intro' ? 0.75 : 1) * (1 + 0.3 * c.k)));
+  const count = Math.max(1, Math.round((2 + d * 14 + (c.regions.length - 1) * 2) * (boss ? 1.4 : 1) * (fresh.length ? 0.85 : 1) * (1 + 0.3 * c.k)));
   const warn = Math.max(0, Math.round(16 * (1 - d * 1.15)));
   const compound = Math.max(0, Math.min(0.6, (n - 450) / 500));
   const t0 = n <= 3 ? 7 : 6 + rng.int(6);
@@ -538,6 +653,8 @@ function schedule(c: Ctx, duration: number): EventDef[] {
   if (M.has('integrity')) menu.push([() => ({ t: 0, kind: 'corrupt', node: rng.pick(c.b.def.nodes.filter((x) => x.type === 'storage').map((x) => x.id)), amount: 0.35 }), 0.8]);
   if (c.srlgs.length) menu.push([() => ({ t: 0, kind: 'srlgCut', srlg: rng.pick(c.srlgs) }), 0.7]);
   if (n >= 700) menu.push([() => ({ t: 0, kind: 'quake', region: rng.int(c.regions.length), power: Math.round((0.3 + d * 0.3) * 100) / 100 }), 0.35]);
+  // just after an intro, the new system keeps coming up, now mixed with the rest
+  for (const m of fresh) if (lessonEvent(c, m, 0, 0)) menu.push([() => lessonEvent(c, m, 1 + rng.int(3), 0), 4]);
   const gens = menu.map((m) => m[0]);
   const weights = menu.map((m) => m[1]);
   // spread events over the shift with jitter, denser toward the end
@@ -558,70 +675,6 @@ function schedule(c: Ctx, duration: number): EventDef[] {
   }
   // the first incident of level 1-type levels is always a simple cut
   if (n <= 10 && ev.length) ev[0] = { t: ev[0]!.t, kind: 'cut', link: c.cuttable[rng.int(Math.min(4, c.cuttable.length))]! };
-  // intro levels: an early incident that exercises the new mechanic
-  for (const m of introducedAt(n)) {
-    const f = c.focus[m];
-    const t = 9 + rng.int(4);
-    switch (m) {
-      case 'trunks':
-      case 'cells':
-      case 'web':
-      case 'dns':
-      case 'compute':
-      case 'cooling':
-      case 'lb':
-      case 'satellite':
-      case 'broadcast':
-      case 'scada':
-      case 'water':
-      case 'international':
-      case 'monitoring':
-        if (f) ev.push({ t, kind: 'damage', node: f, amount: 1 });
-        break;
-      case 'power':
-      case 'storage':
-      case 'blackstart':
-        if (c.plants[0]) ev.push({ t, kind: 'trip', node: c.plants[0] });
-        break;
-      case 'shedding':
-      case 'priority':
-      case 'backup':
-        if (c.plants[0]) ev.push({ t, kind: 'trip', node: c.plants[0] });
-        break;
-      case 'flow': {
-        const tie = c.cuttable.find((l) => l.startsWith('power-sub'));
-        if (tie) ev.push({ t, kind: 'cut', link: tie });
-        break;
-      }
-      case 'memory':
-      case 'queues':
-      case 'virtualization':
-        if (c.servers[0]) ev.push({ t, kind: 'deploy', node: c.servers[0], svc: 'app' });
-        break;
-      case 'cache':
-        if (c.focus.cache) ev.push({ t, kind: 'damage', node: c.focus.cache, amount: 1 });
-        break;
-      case 'time':
-        ev.push({ t, kind: 'damage', node: 'ntp', amount: 1 });
-        break;
-      case 'chain':
-        ev.push({ t: t + 5, kind: 'revoke', node: 'ica' });
-        break;
-      case 'integrity':
-        if (c.focus.integrity) ev.push({ t, kind: 'corrupt', node: c.focus.integrity, amount: 0.4 });
-        break;
-      case 'srlg':
-        if (c.srlgs[0]) ev.push({ t, kind: 'srlgCut', srlg: c.srlgs[0] });
-        break;
-      case 'consensus':
-      case 'replication':
-      case 'deadlock':
-        if (c.focus.consensus) ev.push({ t, kind: 'damage', node: c.focus.consensus, amount: 1 });
-        break;
-      default:
-        break;
-    }
-  }
   return ev.filter((e) => e.t > 0 && e.t < duration - 4).sort((a, b) => a.t - b.t);
 }
 
@@ -639,21 +692,6 @@ function objectives(c: Ctx): ObjectiveDef[] {
   return out;
 }
 
-function tutorial(c: Ctx): TutorialStep[] | undefined {
-  const intro = introducedAt(c.n);
-  if (!intro.length || c.n === 1) return undefined;
-  const reg = registry();
-  const steps: TutorialStep[] = [];
-  for (const m of intro) {
-    const def = reg.mechanics.get(m);
-    if (!def) continue;
-    steps.push({ id: `${m}-intro`, when: 'start', text: `New: ${def.name}. ${def.summary}`, focus: c.focus[m], dur: 8, until: 'time' });
-  }
-  steps.push({ id: 'watch', when: 'incident', text: 'Something just failed. Select it and follow the orange trail to its cause.', until: 'select' });
-  steps.push({ id: 'fix', when: 'selected', text: 'Fix the cause, not the symptom: the ◆ marks it.', until: 'action' });
-  return steps;
-}
-
 // ------------------------------------------------------------------ entry point
 
 export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
@@ -664,7 +702,9 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   const rng = new Rng(seedStr);
   const ch = chapterOf(n);
   // attempts re-roll the layout; intensity (found by the bot offline) tunes the pressure
-  const d = Math.max(0, Math.min(1, opts.difficulty ?? difficultyAt(n)));
+  // intro levels are lessons: the smallest map the chapter allows, so the new system stands out
+  const lessonLevel = levelKind(n) === 'intro' && n > 1;
+  const d = Math.max(0, Math.min(1, opts.difficulty ?? (lessonLevel ? Math.min(difficultyAt(n), ch.diff[0] + 0.02) : difficultyAt(n))));
   const kind = levelKind(n);
   const mech = opts.mechanics ?? mechanicsAt(n);
   const M = new Set(mech);
@@ -673,12 +713,12 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   const regions = makeRegions(k, rng);
   const cols = k <= 2 ? k : 2;
   const rows = k <= 2 ? 1 : 2;
-  const duration = Math.round(Math.min(260, 55 + d * 180 + (kind === 'crisis' ? 30 : 0)) / 5) * 5;
+  const duration = Math.round(Math.max(lessonLevel ? 110 : 0, Math.min(260, 55 + d * 180 + (kind === 'crisis' ? 30 : 0))) / 5) * 5;
   const b = new ScenarioBuilder(opts.id ?? levelId(n, campaign), opts.title ?? '', {
     seed: rng.int(2 ** 31), contentVersion: 1, genVersion: GEN_VERSION, chapter: ch.id, level: n, difficulty: Math.round(d * 1000) / 1000,
     world: { w: cols * RW, h: rows * RH }, duration, startHour: 6 + rng.int(14), dayLength: 480,
     hints: n <= 300 || kind === 'intro' ? 'full' : n <= 800 ? 'partial' : 'none',
-    pressure: Math.round(Math.max(0.3, 0.45 + d * 0.85 + intensity * 0.1) * 100) / 100,
+    pressure: Math.round(Math.max(0.3, 0.45 + d * 0.85 + intensity * 0.1 - (lessonLevel ? 0.15 : 0)) * 100) / 100,
     tags: [kind],
   });
   b.mechanics(...mech);
@@ -705,7 +745,6 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   b.def.budget = Math.round(100 + d * 500);
   b.def.events = schedule(c, duration);
   b.def.objectives = objectives(c);
-  b.def.tutorial = tutorial(c);
   b.def.title = opts.title ?? titleFor(c);
   b.def.brief = briefFor(c);
   const def = b.build();
@@ -757,7 +796,11 @@ function titleFor(c: Ctx): string {
 function briefFor(c: Ctx): string {
   const reg = registry();
   const intro = introducedAt(c.n);
-  if (intro.length) return `New system: ${intro.map((m) => reg.mechanics.get(m)?.name ?? m).join(', ')}. ${reg.mechanics.get(intro[0]!)?.summary ?? ''}`;
+  if (intro.length) {
+    // name what is new and leave the rest to play: the "?" on each component explains it on request
+    const fresh = [...new Set(c.b.def.nodes.map((x) => reg.types.get(x.type)).filter((t) => t && intro.includes(t.mechanic)).map((t) => t!.name))];
+    return fresh.length ? `New on this map: ${fresh.join(', ')}.` : `New this shift: ${intro.map((m) => reg.mechanics.get(m)?.name.toLowerCase() ?? m).join(', ')}.`;
+  }
   const regionNames = c.regions.map((r) => r.name).join(', ');
   if (c.kind === 'crisis') return `Major crisis across ${regionNames}. Expect failures to arrive together and feed each other.`;
   if (c.kind === 'milestone') return `A hard shift in ${regionNames}. Fix roots early; symptoms will pile up fast.`;

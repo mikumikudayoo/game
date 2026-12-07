@@ -243,7 +243,8 @@ export class Sim {
       for (const b of t.builtin ?? []) this.addUnit(i, b.svc, b.cap * (nd.scale ?? 1), '', !!b.standalone, false, b.policy ?? FIFO);
       for (const u of nd.units ?? []) {
         if (!t.compute) throw new Error(`node '${nd.id}' of type '${t.id}' cannot host units`);
-        this.addUnit(i, u.svc, u.cap ?? 0, u.cluster ?? '', false, true, FIFO);
+        const k = this.addUnit(i, u.svc, u.cap ?? 0, u.cluster ?? '', false, true, FIFO);
+        if (u.keyAge) this.units[k]!.keyAge = Math.max(0, Math.min(0.99, u.keyAge));
       }
     });
     def.nodes.forEach((nd, i) => {

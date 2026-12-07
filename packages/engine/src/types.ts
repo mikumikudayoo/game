@@ -241,6 +241,8 @@ export interface UnitDef {
   svc: string;
   cluster?: string;
   cap?: number;
+  /** starting key wear 0..1 (key rotation lessons); default 0 */
+  keyAge?: number;
 }
 
 export interface NodeDef {

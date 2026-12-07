@@ -107,7 +107,7 @@ export const BUILTIN_TYPES: InfraType[] = [
     power: { demand: 5, ups: 20 }, consumes: [
       { svc: 'voice', base: 3 }, { svc: 'web', base: 3 }, { svc: 'alert', base: 1, during: 'storm' },
     ],
-    water: { demand: 2 }, hazard: 0, repairTime: 8, rebootTime: 0, weight: 4, mechanic: 'priority',
+    water: { demand: 2 }, hazard: 0, repairTime: 8, rebootTime: 0, weight: 4, mechanic: 'power',
     actions: ['priority'],
   }),
   T({
@@ -181,7 +181,7 @@ export const BUILTIN_TYPES: InfraType[] = [
     id: 'lb', domain: 'network', name: 'Load Balancer', short: 'LB', shape: 'lb', r: 16, physical: true,
     desc: 'Spreads web traffic across app instances according to their health checks.',
     power: { demand: 1, ups: 6 }, builtin: [{ svc: 'web', cap: 400 }],
-    hazard: 0.8, repairTime: 8, rebootTime: 4, mechanic: 'lb', actions: ['repair', 'reboot', 'toggle', 'throttle'],
+    hazard: 0.8, repairTime: 8, rebootTime: 4, mechanic: 'compute', actions: ['repair', 'reboot', 'toggle', 'throttle'],
   }),
   // ---------------------------------------------------------------- power
   T({
@@ -370,7 +370,7 @@ export const BUILTIN_MECHANICS: MechanicDef[] = [
   { id: 'monitoring', name: 'Telemetry', domain: 'ops', summary: 'You see equipment through the NOC. Cut it off and you are working from stale data.', after: ['routing'] },
   { id: 'scada', name: 'Grid control', domain: 'power', summary: 'Remote switching and automatic shedding run through SCADA, which itself needs power and network.', after: ['blackstart', 'monitoring'] },
   { id: 'international', name: 'International links', domain: 'network', summary: 'Regions meet at exchanges over subsea cables. Cables in one conduit fail together.', after: ['routing'] },
-  { id: 'srlg', name: 'Shared risk', domain: 'network', summary: 'Links that share a trench, a tower or a substation fail together, however redundant they look.', after: ['international'] },
+  { id: 'srlg', name: 'Shared risk', domain: 'network', summary: 'Links that share a trench, a tower or a substation fail together, however redundant they look.', after: ['routing'] },
   { id: 'wear', name: 'Wear and tear', domain: 'ops', summary: 'Hot, overloaded equipment wears out and fails more often. Repairs reset the wear.', after: ['power'] },
   { id: 'water', name: 'Water', domain: 'water', summary: 'Pumps pressurise the mains. They need power and SCADA, reservoirs buy time.', after: ['scada'] },
 ];

@@ -14,7 +14,7 @@ export function datacenter() {
   });
   b.mechanics('routing', 'web', 'dns', 'power', 'storage', 'shedding', 'backup', 'flow', 'cooling', 'compute', 'queues',
     'memory', 'virtualization', 'cache', 'lb', 'certs', 'auth', 'keys', 'chain', 'time', 'satellite', 'consensus',
-    'replication', 'deadlock', 'cells', 'priority', 'monitoring', 'wear');
+    'replication', 'deadlock', 'cells', 'priority', 'monitoring', 'wear', 'srlg');
   b.automation('ufls');
   b.region(0, 'Datacenter Campus', 0, 0, 1100, 1400);
   b.region(1, 'Metro', 1100, 0, 1300, 1400);
