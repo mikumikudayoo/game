@@ -43,7 +43,7 @@ Chapters 10 to 12 introduce nothing. They reuse the mechanics of the chapters be
 
 `checkIntroOrder(def, level, allowed = mechanicsAt(level))` returns `OrderIssue` records (`what`, `needs`) for anything in a built level that uses a system outside `allowed`. It covers the level's mechanics, node types, unit services, link kinds, events (`EVENT_MECHANICS`) and primary objectives (`OBJECTIVE_MECHANICS`). Each must belong to a mechanic listed in `def.mechanics`. A violation usually means a component that does nothing, or an incident with no explanation.
 
-`checkIntroTable()` returns error strings. It checks that every registry mechanic has an intro level, that each `after` dependency is introduced strictly earlier, and that every chapter map names a known mechanic. It does not catch a mechanic listed in two chapters. Neither function is called by a test or tool in the repository today.
+`checkIntroTable()` returns error strings. It checks that every registry mechanic has an intro level, that each `after` dependency is introduced strictly earlier, and that every chapter map names a known mechanic. It does not catch a mechanic listed in two chapters. `packages/procgen/src/order.test.ts` runs both: the table, every handcrafted level, and every ninth generated level.
 
 ## Lesson levels
 
@@ -54,7 +54,7 @@ Chapters 10 to 12 introduce nothing. They reuse the mechanics of the chapters be
 - Map size. The level uses the chapter's smallest region count. It has a 20 percent chance of one more region if the chapter spans several.
 - Difficulty. `d` is the lower of the level's difficulty and the chapter's starting difficulty plus 0.02.
 - Pressure. The pressure value is 0.15 lower than normal.
-- Duration. At least 110 s. The level is 110 s in practice, since the difficulty is low.
+- Duration. At least 110 s.
 
 Hints are `full` on every intro level. The uptime objective is 0.08 lower than the normal target for that difficulty.
 
