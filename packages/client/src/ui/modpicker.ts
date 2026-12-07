@@ -26,6 +26,7 @@ export interface PickerOptions {
   locked?: string[];
   /** hide practice-only modifiers (custom challenge codes are meant to be compared) */
   rankedOnly?: boolean;
+  sandbox?: boolean;
   title?: string;
 }
 
@@ -93,9 +94,12 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
     }
     clear(summary);
     const chk = checkModifiers(ids, opts.mechanics);
-    summary.append(
+    if (opts.sandbox) summary.append(h('div', { class: 'mod-rank practice' }, 'Sandbox practice'));
+    else summary.append(
       h('div', { class: 'mod-mult' }, h('small', null, 'Score'), h('b', null, `×${chk.mult}`)),
       h('div', { class: `mod-rank${chk.ranked ? '' : ' practice'}` }, chk.ranked ? 'Ranked run' : 'Practice run: wins count, but stars stop at one and no best score is kept'),
+    );
+    summary.append(
       ...chk.errors.map((e) => h('p', { class: 'mod-err' }, e)),
       ...chk.warnings.map((w) => h('p', { class: 'mod-warn' }, w)),
     );

@@ -3,14 +3,16 @@
  */
 import { strict as assert } from 'node:assert';
 import { chromium } from 'playwright';
+import { loadSave } from '../../protocol/src/save.ts';
 import type { GameScreen } from '../../client/src/game.ts';
 import { ScenarioBuilder } from '../../content/src/builder.ts';
 
-const build = await Bun.build({entrypoints: [import.meta.dir + '/../../client/src/game.ts'], target: 'browser', format: 'esm'});
+const build = await Bun.build({entrypoints: ['game', 'app'].map(name => import.meta.dir + '/../../client/src/' + name + '.ts'), target: 'browser', format: 'esm'});
 if (!build.success) throw new Error(build.logs.join('\n'));
-const source = await build.outputs[0]!.text();
+const modules = new Map(await Promise.all(build.outputs.map(async file => [file.path.split('/').pop()!, await file.text()] as const)));
 const server = Bun.serve({port: 0, hostname: '127.0.0.1', fetch(req) {
-  if (new URL(req.url).pathname === '/game.js') return new Response(source, {headers: {'Content-Type':'text/javascript'}});
+  const source = modules.get(new URL(req.url).pathname.slice(1));
+  if (source) return new Response(source, {headers: {'Content-Type':'text/javascript'}});
   return new Response('<!doctype html><canvas></canvas><main></main>', {headers: {'Content-Type':'text/html'}});
 }});
 const b = new ScenarioBuilder('test:visibility','Visibility', {duration: 60, hints:'full'})
@@ -44,6 +46,31 @@ try {
     assert.equal(report.clue?.includes('Blind diagnosis'), mods.includes('blind'));
     console.log('PASS', mods.join('+') || 'standard', report);
   }
+  const save = loadSave(null);
+  for (let i = 1; i <= 50; i++) {
+    save.progress['main:' + String(i).padStart(4,'0')] = {wins:1,plays:1,best:100,stars:1,byMods:{}};
+  }
+  await page.goto(server.url.href);
+  await page.evaluate(async progress => {
+    localStorage.setItem('entropy.save', JSON.stringify(progress));
+    const module = '/app.js';
+    const { App } = await import(module);
+    const app = new App(document.querySelector('canvas')!, document.querySelector('main')!);
+    app.modes();
+  }, save);
+  const card = page.locator('section').filter({has: page.getByRole('heading',{name:'Sandbox',exact:true})});
+  await card.getByRole('button',{name:'Modifiers…'}).click();
+  await page.getByRole('button',{name:'Short staffed'}).click();
+  for (const name of ['Blind Diagnosis','Entropy Incarnate',"Murphy's Law"]) {
+    await page.locator('button.mod').filter({hasText:name}).click();
+  }
+  await page.getByText('Sandbox practice',{exact:true}).waitFor();
+  await page.getByText(/This combination is extreme/).waitFor();
+  await page.getByRole('button',{name:'Use these'}).click();
+  assert.match(await card.innerText(), /Budget Cuts/);
+  await card.getByRole('button',{name:'Open sandbox'}).click();
+  await page.locator('.banner .chip.hot').filter({hasText:'Budget Cuts'}).waitFor();
+  console.log('PASS sandbox applies a compatible preset and warns about the extreme additions');
 } finally {
   await browser.close();
   server.stop(true);

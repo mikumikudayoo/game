@@ -7,7 +7,7 @@ import { Renderer, defaultView } from '@entropy/render';
 import { datacenter, lookOf } from '@entropy/content';
 import {
   dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, MAIN, modeLock, newSeed, previewLevel,
-  resolveScenario, sandboxLevel, weeklyLevel,
+  chapterMapLevel, resolveScenario, sandboxLevel, weeklyLevel,
 } from '@entropy/procgen';
 import type { RaceStanding, SavedReplay, ServerMsg } from '@entropy/protocol';
 import { communityScenario, communityScreen } from './community.ts';
@@ -223,13 +223,22 @@ export class App {
       daily: (day) => this.prepare('Preparing today\'s shift…', () => { const m = dailyLevel(day); this.play(m.def, m.mods, 'daily'); }),
       weekly: (wk) => this.prepare('Preparing this week\'s crisis…', () => { const m = weeklyLevel(wk); this.play(m.def, m.mods, 'weekly'); }),
       endless: (c) => this.prepare('Drawing a new map…', () => this.play(endlessLevel(c, newSeed()), [], 'endless')),
-      sandbox: (c) => this.prepare('Drawing a new map…', () => this.play(sandboxLevel(c, newSeed()), [], 'sandbox')),
+      sandbox: (c, mods) => this.prepare('Drawing a new map…', () => this.play(sandboxLevel(c, newSeed()), mods, 'sandbox')),
+      sandboxModifiers: (c, mods) => {
+        this.modesState.sandboxChapter = c;
+        this.modesState.sandboxMods = mods;
+        const mechanics = previewLevel(chapterMapLevel(c)).mechanics;
+        this.show(modPicker(mods, { mechanics, sandbox: true, title: 'Sandbox modifiers' }, (chosen) => {
+          this.modesState.sandboxMods = chosen;
+          this.modes();
+        }, () => this.modes()));
+      },
       challenge: (code) => this.challenge(code),
       makeChallenge: (n, mods, seed) => {
-        this.modesState = { draftSeed: seed, draftLevel: n, draftMods: mods };
+        this.modesState = { ...this.modesState, draftSeed: seed, draftLevel: n, draftMods: mods };
         const mech = previewLevel(n).mechanics;
         this.show(modPicker(mods, { mechanics: mech, rankedOnly: true, title: `Challenge · level ${n}` }, (m) => {
-          this.modesState = { draftSeed: seed, draftLevel: n, draftMods: m };
+          this.modesState = { ...this.modesState, draftSeed: seed, draftLevel: n, draftMods: m };
           this.modes();
         }, () => this.modes()));
       },

@@ -19,7 +19,8 @@ export interface ModesCallbacks {
   daily(day: string): void;
   weekly(week: string): void;
   endless(chapter: number): void;
-  sandbox(chapter: number): void;
+  sandbox(chapter: number, mods: string[]): void;
+  sandboxModifiers(chapter: number, mods: string[]): void;
   /** play a decoded challenge code */
   challenge(code: string): void;
   /** open the modifier picker for a code being made, then come back */
@@ -27,6 +28,8 @@ export interface ModesCallbacks {
 }
 
 export interface ModesState {
+  sandboxChapter?: number;
+  sandboxMods?: string[];
   /** the challenge being assembled, kept while the picker is open */
   draftLevel?: number;
   draftSeed?: string;
@@ -115,12 +118,18 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     h('button', { class: 'btn primary', disabled: mapLock ? true : undefined, onclick: () => { audio.click(); cb.endless(Number(endSel.value)); } }, icon('infinity'), mapLock ? 'Not open yet' : 'Start'),
   );
   const sbSel = chapterSelect('Systems for sandbox', 'sandbox-ch');
+  if (openChapters.some(c => c.id === st.sandboxChapter)) sbSel.value = String(st.sandboxChapter);
+  const sandboxMods = () => Number(sbSel.value) === st.sandboxChapter ? st.sandboxMods ?? [] : [];
+  const modNote = h('span', { class: 'note' }, modNames(sandboxMods()));
+  sbSel.addEventListener('change', () => { modNote.textContent = modNames(sandboxMods()); });
   const sandbox = h('section', { class: `card panel mode-card${mapLock ? ' locked' : ''}` },
     h('div', { class: 'meta' }, 'No failure'),
     h('h3', null, 'Sandbox'),
     h('p', null, 'Cut lines, trip plants and start storms yourself, then follow what breaks next. Nothing here can end the run.'),
     mapLock ? h('p', { class: 'note' }, opensAt(mapLock)) : h('div', { class: 'field' }, h('label', { for: 'sandbox-ch' }, 'Systems up to'), sbSel),
-    h('button', { class: 'btn', disabled: mapLock ? true : undefined, onclick: () => { audio.click(); cb.sandbox(Number(sbSel.value)); } }, icon('sandbox'), mapLock ? 'Not open yet' : 'Open sandbox'),
+    mapLock ? null : h('div', { class: 'field' },
+      h('button', { class: 'btn small', onclick: () => { audio.click(); cb.sandboxModifiers(Number(sbSel.value), sandboxMods()); } }, 'Modifiers…'), modNote),
+    h('button', { class: 'btn', disabled: mapLock ? true : undefined, onclick: () => { audio.click(); cb.sandbox(Number(sbSel.value), sandboxMods()); } }, icon('sandbox'), mapLock ? 'Not open yet' : 'Open sandbox'),
   );
 
   // ---------------------------------------------------------------- challenges
