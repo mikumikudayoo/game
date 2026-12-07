@@ -714,3 +714,67 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .replay-main .mods { color: var(--root); }
 .results .code-row { margin-top: 10px; }
 .results .code-row small { color: var(--dim); }
+
+/* ---------------------------------------------------------------- help */
+.hbtn { font: inherit; color: inherit; cursor: pointer; }
+.qbtn {
+  flex: none; min-width: 32px; min-height: 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: rgba(45, 226, 230, 0.06); color: var(--accent);
+  font-weight: 800; font-size: 0.85em; display: inline-flex; align-items: center; justify-content: center;
+}
+.qbtn:hover, .qbtn[aria-expanded="true"] { background: rgba(45, 226, 230, 0.18); border-color: var(--accent); }
+.qbtn[hidden] { display: none; }
+.inspector .head .help-toggle { margin-left: auto; margin-top: -2px; }
+.inspector .head .help-toggle + .close { margin-left: 0; }
+.qbtn.pulse { animation: help-pulse 2.4s ease-in-out infinite; }
+@keyframes help-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(45, 226, 230, 0); }
+  50% { box-shadow: 0 0 0 5px rgba(45, 226, 230, 0.35); }
+}
+.reduced .qbtn.pulse { animation: none; }
+@media (prefers-reduced-motion: reduce) { .qbtn.pulse { animation: none; } }
+
+.term {
+  padding: 0; border: 0; background: none; color: inherit; border-bottom: 1px dotted var(--accent);
+  min-height: 0; line-height: inherit; display: inline; position: relative;
+}
+.term:hover, .term[aria-expanded="true"] { color: var(--accent); }
+.term:focus-visible, .qbtn:focus-visible, .reason:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the word is small, but the tap area is not */
+.term::after { content: ""; position: absolute; inset: -8px -3px; }
+
+.status .reason {
+  background: none; border: 0; padding: 4px 0; min-height: 32px; text-align: left; font-weight: inherit; color: inherit;
+  border-bottom: 1px dotted currentColor; border-radius: 0;
+}
+.status .reason:disabled { border-bottom: 0; cursor: default; }
+.cause .cause-row { display: flex; gap: 6px; align-items: center; }
+.cause .cause-row button.hbtn { width: 32px; min-height: 32px; flex: none; padding: 0; }
+
+.help-panel { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: rgba(45, 226, 230, 0.05); font-size: 0.85em; line-height: 1.45; }
+.help-panel[hidden] { display: none; }
+.hp-panel p { margin: 0 0 8px; }
+.hp-thinking { color: var(--dim); }
+.hp-section { border-top: 1px solid var(--line); }
+.hp-section summary { cursor: pointer; padding: 6px 0; min-height: 32px; display: flex; align-items: center; color: var(--accent); font-weight: 600; }
+.hp-section summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hp-list { margin: 0 0 8px; padding-left: 18px; }
+.hp-list li { margin-bottom: 6px; }
+
+.help-pop {
+  position: fixed; z-index: 300; width: min(300px, calc(100vw - 16px)); padding: 10px 12px;
+  background: var(--panel-solid); border: 1.5px solid var(--accent); border-radius: 10px;
+  font-size: 0.85em; line-height: 1.45; pointer-events: auto; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+.help-pop[hidden] { display: none; }
+.help-pop p { margin: 0 0 6px; }
+.help-pop .hp-title { display: block; margin-bottom: 4px; color: var(--accent); }
+.help-pop .hp-mech + .hp-mech { border-top: 1px solid var(--line); padding-top: 6px; }
+.hp-morebtn { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.hp-more { margin-top: 6px; color: var(--dim); }
+
+.trust { flex-direction: row; align-items: center; gap: 8px; }
+.trust .trust-meter { flex: 1; min-width: 0; }
+.mod-cell { position: relative; display: flex; }
+.mod-cell > .mod { flex: 1; padding-right: 40px; }
+.mod-cell > .qbtn { position: absolute; right: 6px; bottom: 6px; }

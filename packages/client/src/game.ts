@@ -22,6 +22,7 @@ import { Gestures } from './input.ts';
 import { Tutorial } from './tutorial.ts';
 import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
+import { closePopover, mechanicMark, termText } from './ui/help.ts';
 import { Radial } from './ui/radial.ts';
 import { actionsFor, crewTaskFor, type UiAction } from './ui/actions.ts';
 import { h, icon } from './ui/dom.ts';
@@ -250,11 +251,11 @@ export class GameScreen {
       h('div', { class: 'card panel', role: 'dialog', 'aria-label': def.title },
         h('div', { class: 'meta' }, def.level ? `Level ${def.level}${def.chapter ? ` · Chapter ${def.chapter}` : ''}` : this.cfg.mode),
         h('h1', null, def.title),
-        h('p', { class: 'brief' }, def.brief),
+        h('p', { class: 'brief' }, ...termText(def.brief, def.mechanics)),
         h('ul', { class: 'obj' }, ...(this.sim.objectives.length
-          ? this.sim.objectives.map((o) => h('li', null, o.label))
+          ? this.sim.objectives.map((o) => h('li', null, ...termText(o.label, def.mechanics)))
           : [h('li', null, this.sim.params.sandbox ? 'Select anything to fix it or to break it on purpose' : 'Keep public trust above zero for as long as you can')])),
-        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.map((m) => h('span', { class: 'chip hot', title: modifier(m).desc }, modifier(m).name)), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
+        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.flatMap((m) => [h('span', { class: 'chip hot', title: modifier(m).desc }, modifier(m).name), mechanicMark(`mod:${m}`, modifier(m).name, modifier(m).requires, def.mechanics)]), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
         ...chk.warnings.map((w) => h('p', { class: 'note' }, w)),
         h('div', { class: 'row-buttons' },
           h('button', { class: 'btn', onclick: () => this.cfg.onQuit() }, icon('back'), 'Back'),
@@ -542,6 +543,8 @@ export class GameScreen {
 
   private key(e: KeyboardEvent): void {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key === 'Escape' && closePopover()) return;
+    if (e.target instanceof HTMLElement && e.target.closest('.hbtn') && (e.key === ' ' || e.key === 'Enter')) return;
     if (this.intro) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -562,6 +565,11 @@ export class GameScreen {
       case 'Escape':
         if (this.view.selected !== NONE) this.select(NONE);
         else this.openMenu();
+        break;
+      case '?':
+      case 'h':
+      case 'H':
+        this.inspector.toggleHelp();
         break;
       case 'Tab':
         e.preventDefault();

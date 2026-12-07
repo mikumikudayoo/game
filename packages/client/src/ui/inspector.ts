@@ -7,7 +7,11 @@ import {
   clusterStatus, GEN_ON, GEN_STARTING, LINK_BASE, NF, NONE, REASON_LABEL, type Ref, type Sim,
   linkStatus, nodeStatus, traceChain, UnitRun, fmtT,
 } from '@entropy/engine';
+import { helpFor } from '@entropy/content';
 import { h, clear, icon } from './dom.ts';
+import {
+  closePopover, helpPanelBody, isHelpSeen, markHelpSeen, noteSelected, reasonButton, reasonMark, termText,
+} from './help.ts';
 import { actionsFor, signature, type UiAction } from './actions.ts';
 
 const DOMAIN_COLOR: Record<string, string> = {
@@ -83,6 +87,13 @@ export class Inspector {
   private ref: Ref = NONE;
   private head = h('div', { class: 'head' });
   private status = h('div', { class: 'status' });
+  private statusReason = reasonButton();
+  private causeMark = reasonMark();
+  private helpBox = h('div', { class: 'help-panel', id: 'insp-help', hidden: true });
+  private helpBtn: HTMLButtonElement | null = null;
+  /** open state of the help panel, kept per kind of panel (node or link) while selecting other things */
+  private helpOpen = { node: false, link: false };
+  private shownKey = '';
   private cause = h('div', { class: 'cause' });
   private metrics = h('dl', { class: 'metrics' });
   private units = h('div', { class: 'units' });
@@ -96,8 +107,9 @@ export class Inspector {
   private causeNote = h('div', { class: 'hidden-note' });
 
   constructor(private sim: Sim, private cb: { close(): void; goto(r: Ref): void; act(a: UiAction): void; hintsHidden(): boolean }) {
-    this.cause.append(this.causeLabel, this.causeBtn, this.causeNote);
-    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.status, this.cause, this.metrics, this.units, this.acts, this.desc);
+    this.cause.append(this.causeLabel, h('div', { class: 'cause-row' }, this.causeBtn, this.causeMark.el), this.causeNote);
+    this.status.append(this.statusReason.el);
+    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.helpBox, this.status, this.cause, this.metrics, this.units, this.acts, this.desc);
   }
 
   setSim(sim: Sim): void {
@@ -105,12 +117,20 @@ export class Inspector {
   }
 
   show(ref: Ref): void {
+    const changed = ref !== this.ref;
     this.ref = ref;
     this.actSig = '';
     this.el.hidden = ref === NONE;
-    if (ref === NONE) return;
+    if (ref === NONE) {
+      closePopover(false);
+      return;
+    }
     const sim = this.sim;
     clear(this.head);
+    if (changed) closePopover(false);
+    const isLinkRef = ref >= LINK_BASE;
+    const typeId = isLinkRef ? sim.kinds[ref - LINK_BASE]!.id : sim.types[ref]!.id;
+    if (changed) noteSelected(typeId);
     let name: string;
     let sub: string;
     let color: string;
@@ -130,9 +150,43 @@ export class Inspector {
       d = t.desc;
     }
     const close = h('button', { class: 'btn ghost icon-btn close', 'aria-label': 'Close inspector', onclick: () => this.cb.close() }, icon('close'));
-    this.head.append(h('span', { class: 'swatch', style: `background:${color}` }), h('div', null, h('h2', null, name), h('p', null, sub)), close);
-    this.desc.textContent = d;
+    const helpBtn = h('button', {
+      type: 'button', class: `hbtn qbtn help-toggle${isHelpSeen(typeId) ? '' : ' pulse'}`, 'aria-label': `About ${name}`,
+      'aria-expanded': String(this.helpOn()), 'aria-controls': 'insp-help', title: 'About this',
+      onclick: () => this.toggleHelp(),
+    }, h('span', { 'aria-hidden': 'true' }, '?'));
+    this.helpBtn = helpBtn;
+    this.head.append(h('span', { class: 'swatch', style: `background:${color}` }), h('div', null, h('h2', null, name), h('p', null, sub)), helpBtn, close);
+    const mech = sim.def.mechanics;
+    clear(this.desc);
+    if (d) this.desc.append(...termText(d, mech));
+    // help panel: built once per selection, never by the 8 Hz update
+    const help = helpFor(isLinkRef ? 'link' : 'node', typeId, mech);
+    this.shownKey = `${isLinkRef ? 'l' : 'n'}:${typeId}`;
+    clear(this.helpBox);
+    this.helpBox.append(helpPanelBody(help, d || name, mech));
+    this.helpBox.hidden = !this.helpOn();
     this.update();
+  }
+
+  private helpOn(): boolean {
+    return this.ref >= LINK_BASE ? this.helpOpen.link : this.helpOpen.node;
+  }
+
+  /** Expand or collapse the help panel for the current selection. Returns false when nothing is selected. */
+  toggleHelp(): boolean {
+    if (this.ref === NONE) return false;
+    const link = this.ref >= LINK_BASE;
+    const on = !this.helpOn();
+    this.helpOpen[link ? 'link' : 'node'] = on;
+    this.helpBox.hidden = !on;
+    this.helpBtn?.setAttribute('aria-expanded', String(on));
+    if (on) {
+      const id = this.shownKey.slice(2);
+      markHelpSeen(id);
+      this.helpBtn?.classList.remove('pulse');
+    }
+    return true;
   }
 
   update(): void {
@@ -143,12 +197,14 @@ export class Inspector {
     const st = isLink ? linkStatus(sim, ref - LINK_BASE) : nodeStatus(sim, ref);
     const off = !isLink && !sim.nodes[ref]!.on;
     this.status.className = `status ${off ? 'off' : st.sev ? `s${st.sev}` : ''}`;
-    this.status.textContent = off ? '○ Switched off' : st.sev >= 2 ? `✕ ${cap(REASON_LABEL[st.kind] ?? 'failed')}` : st.sev === 1 ? `▲ ${cap(REASON_LABEL[st.kind] ?? 'degraded')}` : '● Nominal';
+    const statusLabel = off ? '○ Switched off' : st.sev >= 2 ? `✕ ${cap(REASON_LABEL[st.kind] ?? 'failed')}` : st.sev === 1 ? `▲ ${cap(REASON_LABEL[st.kind] ?? 'degraded')}` : '● Nominal';
+    this.statusReason.set(statusLabel, !off && st.sev ? st.kind : null);
     // cause chain: stable elements, only text changes (a rebuilt button can swallow a tap)
     this.causeRef = NONE;
     let label = '';
     let text = '';
     let note = '';
+    let causeReason: number | null = null;
     if (st.sev) {
       const { root, reason } = traceChain(sim, ref);
       if (this.cb.hintsHidden()) note = 'Blind diagnosis: follow the dependencies yourself.';
@@ -156,12 +212,14 @@ export class Inspector {
         this.causeRef = root;
         label = 'Caused by';
         text = `${sim.refName(root)}: ${REASON_LABEL[reason] ?? 'fault'}`;
+        causeReason = reason;
       } else label = 'Root cause is here';
     }
     this.causeLabel.textContent = label;
     this.causeLabel.hidden = !label;
     this.causeText.textContent = text;
     this.causeBtn.hidden = !text;
+    this.causeMark.set(causeReason);
     this.causeNote.textContent = note;
     this.causeNote.hidden = !note;
     // metrics
