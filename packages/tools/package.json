@@ -1,0 +1,16 @@
+{
+  "name": "@entropy/tools",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@entropy/engine": "workspace:*",
+    "@entropy/content": "workspace:*",
+    "@entropy/procgen": "workspace:*",
+    "@entropy/render": "workspace:*"
+  }
+}

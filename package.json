@@ -1,0 +1,26 @@
+{
+  "name": "entropy",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ENTROPY: Everything Is Down. A real-time infrastructure crisis arcade strategy game.",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "dev": "bun run packages/client/scripts/dev.ts",
+    "build": "bun run packages/client/scripts/build.ts",
+    "preview": "bun run packages/client/scripts/preview.ts",
+    "server": "bun run packages/server/src/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "tools": "bun run packages/tools/src/cli.ts",
+    "bench": "bun run packages/testkit/src/bench.ts",
+    "validate:campaign": "bun run packages/tools/src/cli.ts validate 1-1000 --bot",
+    "e2e": "bun run packages/testkit/src/e2e.ts",
+    "android:sync": "bun run build && bunx cap sync android",
+    "android:apk": "bun run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}
