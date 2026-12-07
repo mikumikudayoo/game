@@ -144,7 +144,7 @@ try {
       await page.getByRole('button', { name: /Start shift/ }).click();
       await page.waitForSelector('.feed li:not(.empty) button', { timeout: 120000 });
       await page.locator('.feed li:not(.empty) button').first().click();
-      await page.getByRole('button', { name: 'Repair', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Repair', exact: true }).click();
       await page.locator('.feed li.empty').waitFor({ timeout: 120000 });
     } finally {
       await context.setOffline(false);
