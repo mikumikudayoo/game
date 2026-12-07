@@ -18,11 +18,12 @@ import { GEN_VERSION, generateLevel } from './generate.ts';
 import { levelNumber, loadLevel, tuningFor } from './manifest.ts';
 import modeData from '../data/modes.validation.json' with { type: 'json' };
 
-/** Intensity per daily and weekly shift, chosen offline by tools/src/tune-modes.ts. */
+/** Old entries store only intensity. A reroll is recorded when layout zero cannot be won. */
+type ShiftTuning = number | { a: number; i: number };
 export interface ModeTuning {
   genVersion: number;
-  daily: Record<string, number>;
-  weekly: Record<string, number>;
+  daily: Record<string, ShiftTuning>;
+  weekly: Record<string, ShiftTuning>;
   checkedAt?: string;
 }
 
@@ -123,7 +124,14 @@ export interface ShiftPlan {
   mods: string[];
   /** the intensity used when none is given: recorded offline, or guessed */
   intensity: number;
+  attempt: number;
   checked: boolean;
+}
+
+function applyShiftTuning(n: number, mods: string[], tuning?: ShiftTuning): ShiftPlan {
+  if (typeof tuning === 'object') return { n, mods, intensity: tuning.i, attempt: tuning.a, checked: true };
+  const intensity = tuning ?? guessIntensity(n, twistWeight(mods));
+  return { n, mods, intensity, attempt: 0, checked: tuning !== undefined };
 }
 
 /** Which level, twists and intensity a daily shift uses. Cheap: builds nothing. */
@@ -134,7 +142,7 @@ export function dailyPlan(day: string): ShiftPlan {
   const n = ordinaryNear(15 + rng.int(186), 12);
   const mods = pickTwists({ mechanics: mechanicsFor(n) } as ScenarioDef, rng, 1, 1.4, 1.4);
   const rec = MODE_TUNING.genVersion === GEN_VERSION ? MODE_TUNING.daily[day] : undefined;
-  return { n, mods, intensity: rec ?? guessIntensity(n, twistWeight(mods)), checked: rec !== undefined };
+  return applyShiftTuning(n, mods, rec);
 }
 
 export function weeklyPlan(week: string): ShiftPlan {
@@ -143,20 +151,24 @@ export function weeklyPlan(week: string): ShiftPlan {
   const n = ordinaryNear(300 + rng.int(640), 280);
   const mods = pickTwists({ mechanics: mechanicsFor(n) } as ScenarioDef, rng, 2, 2, 3);
   const rec = MODE_TUNING.genVersion === GEN_VERSION ? MODE_TUNING.weekly[week] : undefined;
-  return { n, mods, intensity: rec ?? guessIntensity(n, twistWeight(mods)), checked: rec !== undefined };
+  return applyShiftTuning(n, mods, rec);
 }
 
-export function dailyLevel(day: string, opts: { intensity?: number; preview?: boolean } = {}): ModeLevel {
+export function dailyLevel(day: string, opts: { intensity?: number; attempt?: number; preview?: boolean } = {}): ModeLevel {
   const plan = dailyPlan(day);
-  const def = generateLevel(plan.n, { campaign: 'daily', seed: `daily:${day}:g${GEN_VERSION}`, id: `daily:${day}`, intensity: opts.intensity ?? plan.intensity, preview: opts.preview });
+  const attempt = opts.attempt ?? plan.attempt;
+  const seed = `daily:${day}:g${GEN_VERSION}${attempt ? `:a${attempt}` : ''}`;
+  const def = generateLevel(plan.n, { campaign: 'daily', seed, id: `daily:${day}`, intensity: opts.intensity ?? plan.intensity, preview: opts.preview });
   def.title = `Daily · ${def.title}`;
   def.tags = [...(def.tags ?? []), 'daily'];
   return { def, mods: plan.mods };
 }
 
-export function weeklyLevel(week: string, opts: { intensity?: number; preview?: boolean } = {}): ModeLevel {
+export function weeklyLevel(week: string, opts: { intensity?: number; attempt?: number; preview?: boolean } = {}): ModeLevel {
   const plan = weeklyPlan(week);
-  const def = generateLevel(plan.n, { campaign: 'weekly', seed: `weekly:${week}:g${GEN_VERSION}`, id: `weekly:${week}`, intensity: opts.intensity ?? plan.intensity, preview: opts.preview });
+  const attempt = opts.attempt ?? plan.attempt;
+  const seed = `weekly:${week}:g${GEN_VERSION}${attempt ? `:a${attempt}` : ''}`;
+  const def = generateLevel(plan.n, { campaign: 'weekly', seed, id: `weekly:${week}`, intensity: opts.intensity ?? plan.intensity, preview: opts.preview });
   def.title = `Weekly · ${def.title}`;
   def.tags = [...(def.tags ?? []), 'weekly'];
   return { def, mods: plan.mods };

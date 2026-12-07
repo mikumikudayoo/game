@@ -22,6 +22,7 @@ const opt = (name: string): string | undefined => {
 
 interface Out {
   key: string;
+  a: number;
   i: number;
   ok: boolean;
   note: string;
@@ -30,27 +31,30 @@ interface Out {
 function tuneOne(key: string): Out {
   const weekly = key.includes('W');
   const plan = weekly ? weeklyPlan(key) : dailyPlan(key);
-  const build = (i: number) => (weekly ? weeklyLevel(key, { intensity: i }) : dailyLevel(key, { intensity: i }));
-  let i = plan.intensity;
-  const lost = new Set<number>();
-  let best: Out | null = null;
-  for (let step = 0; step < 8; step++) {
-    const m = build(i);
-    const e = runBot(m.def, { mods: m.mods });
-    if (e.status !== 'won') {
-      lost.add(i);
-      if (i <= -3) break;
-      i--;
-      continue;
+  const level = weekly ? weeklyLevel : dailyLevel;
+  const attempts = args.includes('--reroll') ? [...new Set([plan.attempt, 0, 1, 2])] : [plan.attempt];
+  let best: Out | undefined;
+  for (const a of attempts) {
+    let i = plan.intensity;
+    const lost = new Set<number>();
+    for (let step = 0; step < 8; step++) {
+      const m = level(key, { intensity: i, attempt: a });
+      const expert = runBot(m.def, { mods: m.mods });
+      if (expert.status !== 'won') {
+        lost.add(i);
+        if (i <= -3) break;
+        i--;
+        continue;
+      }
+      const idle = runBot(m.def, { mods: m.mods, apm: 0 });
+      const note = `n=${plan.n} [${plan.mods.join(',')}] a${a} i${i} expert=${expert.trust}/up${expert.uptime} idle=${idle.status}`;
+      if (idle.status === 'lost') return { key, a, i, ok: true, note };
+      if (!best || best.i < i) best = { key, a, i, ok: false, note: `${note} (idle wins)` };
+      if (i >= 4 || lost.has(i + 1)) break;
+      i++;
     }
-    const idle = runBot(m.def, { mods: m.mods, apm: 0 });
-    const note = `n=${plan.n} [${plan.mods.join(',')}] i${i} expert=${e.trust}/up${e.uptime} idle=${idle.status}`;
-    if (idle.status !== 'won') return { key, i, ok: true, note };
-    if (!best || best.i < i) best = { key, i, ok: false, note: `${note} (idle wins)` };
-    if (i >= 4 || lost.has(i + 1)) break;
-    i++;
   }
-  return best ?? { key, i: -3, ok: false, note: `n=${plan.n} no winnable intensity` };
+  return best ?? { key, a: 0, i: -3, ok: false, note: `n=${plan.n} no winnable variant` };
 }
 
 async function main(): Promise<void> {
@@ -74,7 +78,7 @@ async function main(): Promise<void> {
   let soft = 0;
   const write = () => {
     data.checkedAt = new Date().toISOString();
-    const sort = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const sort = (o: ModeTuning['daily']) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
     data.daily = sort(data.daily);
     data.weekly = sort(data.weekly);
     writeFileSync(`${DATA}.${process.pid}.tmp`, `${JSON.stringify(data, null, 1)}\n`);
@@ -84,14 +88,14 @@ async function main(): Promise<void> {
     // small batches per process keep memory flat and progress visible
     for (let b = 0; b < list.length; b += 10) {
       const batch = list.slice(b, b + 10);
-      const proc = Bun.spawn([process.execPath, import.meta.path, '--worker', '--keys', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
+      const proc = Bun.spawn([process.execPath, import.meta.path, '--worker', '--reroll', '--keys', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
       const text = await new Response(proc.stdout).text();
       if (await proc.exited !== 0) throw new Error(`Tuning worker failed for ${batch.join(', ')}`);
       const rows = text.trim().split('\n').map(line => JSON.parse(line) as Out);
       if (rows.length !== batch.length || rows.some((o, k) => o.key !== batch[k])) throw new Error('Tuning worker returned incomplete results');
       for (const o of rows) {
         const table = o.key.includes('W') ? data.weekly : data.daily;
-        if (o.ok) table[o.key] = o.i;
+        if (o.ok) table[o.key] = o.a > 0 ? { a: o.a, i: o.i } : o.i;
         else delete table[o.key];
         done++;
         if (!o.ok) soft++;
