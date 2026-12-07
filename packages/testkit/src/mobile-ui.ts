@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { defaultSave } from '@entropy/protocol';
 import { SHARDS_PER_STAR } from '@entropy/content';
+import { createGame, recordReplay } from '@entropy/engine';
+import { loadLevel } from '@entropy/procgen';
 
 const base = process.env.ENTROPY_URL ?? 'http://127.0.0.1:4173';
 const out = process.env.ENTROPY_SCREENSHOTS ?? join(tmpdir(), 'entropy-mobile-ui');
@@ -23,6 +25,7 @@ async function begin() {
   await page.locator('.level-card .play').tap();
   await page.locator('.banner').waitFor();
   // Read the real board while the briefing holds the simulation at tick zero.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const pixels = await page.locator('#board').evaluate((element: Element) => {
     const board = element as HTMLCanvasElement;
     const bytes = board.getContext('2d')!.getImageData(0, 0, board.width, board.height).data;
@@ -57,6 +60,12 @@ try {
   const profile = defaultSave();
   profile.capsules.shards = 25;
   profile.settings.reducedMotion = true;
+  const shift = loadLevel(1);
+  const sim = createGame(shift, [], {}, 2);
+  sim.run(160);
+  const clip = recordReplay(sim, []);
+  profile.replays.push({ id: 'partial-demo', scenarioId: shift.id, title: 'Shared grid excerpt',
+    date: Date.now(), score: 0, status: clip.status, data: clip });
   await page.addInitScript((data: ReturnType<typeof defaultSave>) => {
     if (!localStorage.getItem('entropy.save')) localStorage.setItem('entropy.save', JSON.stringify(data));
   }, profile);
@@ -107,8 +116,20 @@ try {
   assert.notEqual(brushed, plain, 'a new finish must change the board pixels');
   await button('Pause').tap();
   await screenshot('equipped-board');
+  await page.reload();
+  await button(/^Replays/).tap();
+  await page.locator('.replay').filter({hasText: 'Shared grid excerpt'}).getByRole('button', {name:'Watch',exact:true}).tap();
+  await page.waitForFunction(() => document.querySelector('.clock')?.textContent?.includes('Replay'));
+  await button('Pause').tap();
+  const clock = await page.locator('.clock').innerText();
+  await page.waitForTimeout(1150);
+  assert.equal(await page.locator('.clock').innerText(), clock);
+  await button('Double speed').tap();
+  await page.getByRole('dialog', {name:'End of replay'}).waitFor({timeout:20000});
+  assert.match(await page.getByRole('dialog', {name:'End of replay'}).innerText(), /Replay verified/);
+  assert.deepEqual(await saved(), equipped);
   assert.deepEqual(errors, []);
-  console.log('PASS mobile touch, two repairs, objectives, help, win, replay return, achievements, craft, equip and reload');
+  console.log('PASS touch repairs, goals, help, earned rewards, unchanged replay progress, equipped board pixels and hash-verified two-player replay playback');
   console.log('Screenshots:', out);
 } catch (error) {
   await screenshot('failed');
