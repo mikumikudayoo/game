@@ -60,8 +60,11 @@ function nodeMetrics(sim: Sim, i: number): Metric[] {
     m.push(['Certificate', n.revoked ? 'revoked' : left <= 0 ? 'expired' : left > 900 ? 'valid' : `expires in ${fmtT(left)}`, n.revoked || left <= 0 ? 'bad' : left < 30 ? 'meh' : '']);
   }
   if (sim.has('time') && t.clock) m.push(['Clock offset', `${n.skew >= 0 ? '+' : ''}${n.skew.toFixed(2)}s`, Math.abs(n.skew) > sim.params.replayWindow ? 'bad' : Math.abs(n.skew) > sim.params.replayWindow * 0.6 ? 'meh' : '']);
+  if (sim.has('integrity') && t.builtin?.some((b) => b.svc === 'storage')) m.push(['Journal used', pct(n.journalFill), n.journalFill >= 1 ? 'bad' : n.journalFill >= 0.85 ? 'meh' : '']);
+  if (sim.has('scada') && t.scada) m.push(['Grid control', n.scadaQ < 0.5 ? 'crew only' : 'remote', n.scadaQ < 0.5 ? 'meh' : '']);
+  if (n.cold > 0) m.push(['Restart demand', `+${pct(0.9 * sim.params.cascadeMult * n.cold / 8)}`, 'meh']);
   if (sim.has('integrity') && n.corrupt > 0.01) m.push(['Corruption', pct(n.corrupt), n.corrupt > 0.3 ? 'bad' : n.corrupt > 0.2 ? 'meh' : '']);
-  if (sim.has('monitoring') && t.physical && !t.noc) m.push(['Telemetry', n.telem > 2 ? `stale ${Math.round(n.telem)}s` : 'live', n.telem > 2 ? 'meh' : '']);
+  if (sim.has('monitoring') && t.physical && !t.noc && (sim.routing.nominal.get('mon')?.[i] ?? -1) >= 0) m.push(['Telemetry', n.telem > 2 ? `stale ${Math.round(n.telem)}s` : 'live', n.telem > 2 ? 'meh' : '']);
   if (t.physical) m.push(['Condition', pct(n.hp), n.hp < 0.5 ? 'bad' : n.hp < 0.9 ? 'meh' : '']);
   if (sim.has('wear') && t.physical) m.push(['Wear', pct(n.wear), n.wear > 0.8 ? 'bad' : n.wear > 0.6 ? 'meh' : '']);
   return m;
@@ -101,6 +104,7 @@ export class Inspector {
   private acts = h('div', { class: 'actions-list', role: 'group', 'aria-label': 'Actions' });
   private actSig = '';
   private causeRef: Ref = NONE;
+  private readings = new Map<Ref, Metric[]>();
   private causeLabel = h('div', { class: 'label' });
   private causeText = h('span');
   private causeBtn = h('button', { onclick: () => this.cb.goto(this.causeRef) }, h('span', { class: 'r' }, '◆'), this.causeText, icon('target'));
@@ -113,6 +117,7 @@ export class Inspector {
   }
 
   setSim(sim: Sim): void {
+    this.readings.clear();
     this.sim = sim;
   }
 
@@ -224,12 +229,21 @@ export class Inspector {
     this.causeNote.hidden = !note;
     // metrics
     clear(this.metrics);
-    for (const [k, v, cls] of isLink ? linkMetrics(sim, ref - LINK_BASE) : nodeMetrics(sim, ref)) {
+    const stale = !isLink && sim.nodes[ref]!.telem > 2 && (sim.routing.nominal.get('mon')?.[ref] ?? -1) >= 0;
+    let values: Metric[];
+    if (stale) {
+      values = [['Telemetry', `last heard ${Math.round(sim.nodes[ref]!.telem)}s ago`, 'meh'],
+        ...(this.readings.get(ref) ?? []).filter(([key]) => key !== 'Telemetry')];
+    } else {
+      values = isLink ? linkMetrics(sim, ref - LINK_BASE) : nodeMetrics(sim, ref);
+      if (!isLink && sim.has('monitoring')) this.readings.set(ref, values);
+    }
+    for (const [k, v, cls] of values) {
       this.metrics.append(h('dt', null, k), h('dd', { class: cls }, v));
     }
     // service instances
     clear(this.units);
-    if (!isLink) {
+    if (!isLink && !stale) {
       for (const u of sim.nodes[ref]!.units) {
         const unit = sim.units[u]!;
         const svc = sim.reg.service(unit.svc);
@@ -238,6 +252,7 @@ export class Inspector {
         if (unit.cluster && sim.has('consensus')) {
           const cs = clusterStatus(sim, unit.cluster);
           extra = unit.role === 1 ? ' · leader' : cs.electing ? ' · electing' : ' · follower';
+          if (sim.has('replication') && unit.lag > 1) extra += ` · ${unit.lag.toFixed(1)}s behind`;
         }
         if (unit.deadlock) extra += ' · deadlocked';
         if (unit.admit < 1) extra += ' · throttled';

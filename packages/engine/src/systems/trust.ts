@@ -47,16 +47,25 @@ export function trustSystem(s: Sim): void {
         }
       }
     }
-    if (n.scrub > 0) {
+    if (n.scrub > 0 && n.alive) {
       n.scrub -= dt;
       if (n.scrub <= 0) {
         n.scrub = 0;
         n.corrupt = 0;
+        n.journalFill = 0;
         s.emit({ type: 'repaired', ref: i, text: `${n.name} scrub complete` });
       }
     }
     if (s.has('integrity') && t.builtin?.some((b) => b.svc === 'storage') && n.alive) {
       n.corrupt += dt * 0.0012 * s.params.hazardMult;
+      // A full array has room to read existing blocks but cannot journal new writes.
+      // Maintenance compacts old block versions. At rated traffic the journal lasts 90 s.
+      for (const id of n.units) {
+        const u = s.units[id]!;
+        if (u.svc === 'storage' && u.capBase > 0) {
+          n.journalFill = Math.min(1, n.journalFill + dt * u.served / (90 * u.capBase));
+        }
+      }
     }
   }
 }

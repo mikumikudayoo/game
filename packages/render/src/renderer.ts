@@ -81,7 +81,7 @@ export function defaultLook(): Look {
 export function defaultView(): ViewState {
   return {
     selected: NONE, hover: NONE, trace: null, pings: [], cursors: [], ghost: null, drag: null,
-    hints: 'full', reducedMotion: false, colorblind: false, staleHidden: false, textScale: 1, spotlight: NONE,
+    hints: 'full', reducedMotion: false, colorblind: false, staleHidden: true, textScale: 1, spotlight: NONE,
     status: null, noEdgeMarkers: false, look: defaultLook(), nudge: null, fresh: null,
   };
 }
@@ -224,7 +224,7 @@ export class Renderer {
       L.sev = st.sev;
       L.kind = st.kind;
       L.root = this.roots.has(i);
-      L.stale = view.staleHidden && monitoring && t.physical && !t.noc && n.telem > 2;
+      L.stale = view.staleHidden && monitoring && n.telem > 2 && (sim.routing.nominal.get('mon')?.[i] ?? -1) >= 0;
       const base = pal.domain[t.domain] ?? pal.ok;
       if (L.stale) L.color = pal.dim;
       else if (!n.on) L.color = pal.off;

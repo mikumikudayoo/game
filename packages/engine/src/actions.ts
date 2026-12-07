@@ -291,6 +291,7 @@ export function validateAction(s: Sim, a: Action): string | null {
       if (!nodeOk(s, a.node)) return 'bad node';
       const n = s.nodes[a.node]!;
       if (!s.types[a.node]!.builtin?.some((b) => b.svc === 'storage')) return 'not storage';
+      if (!s.has('integrity')) return 'storage maintenance is not available yet';
       if (n.scrub > 0) return 'already scrubbing';
       if (!n.alive) return 'node is down';
       return remoteReason(s, a.node);
@@ -665,7 +666,7 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
   if (s.has('certs') && (n.units.some((u) => s.reg.service(s.units[u]!.svc).secure)) && t.issuer !== 'intermediate') {
     add('renew', 'Renew cert', { t: 'renew', node: i }, n.certExp - s.time < 40);
   }
-  if (t.builtin?.some((b) => b.svc === 'storage') && s.has('integrity')) add('scrub', 'Scrub', { t: 'scrub', node: i }, n.corrupt > 0.2);
+  if (t.builtin?.some((b) => b.svc === 'storage') && s.has('integrity')) add('scrub', 'Scrub array', { t: 'scrub', node: i }, n.corrupt > 0.2 || n.journalFill >= 0.85);
   for (const uid of n.units) {
     const u = s.units[uid]!;
     if (u.deadlock) add(`kill${uid}`, 'Break deadlock', { t: 'kill', unit: uid }, true);

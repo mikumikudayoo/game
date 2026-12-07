@@ -68,5 +68,8 @@ export function playReplay(def: ScenarioDef, r: ReplayData, onTick?: (s: Sim) =>
 export function verifyReplay(def: ScenarioDef, r: ReplayData): { ok: boolean; hash: number; sim: Sim } {
   const sim = playReplay(def, r);
   const hash = stateHash(sim);
-  return { ok: hash === r.finalHash, hash, sim };
+  const ok = hash === r.finalHash && sim.tick === r.ticks && sim.status === r.status
+    && sim.def.id === r.scenarioId && sim.def.contentVersion === r.contentVersion && sim.def.seed === r.seed
+    && sim.log.length === r.actions.length;
+  return { ok, hash, sim };
 }

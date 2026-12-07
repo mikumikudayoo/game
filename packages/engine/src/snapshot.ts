@@ -61,7 +61,8 @@ export function snapshot(s: Sim): Snapshot {
 
 export function restore(def: ScenarioDef, snap: Snapshot, opts: SimOptions = {}): Sim {
   const s = new Sim(def, opts);
-  const d = snap.data as Record<string, any>;
+  // Two clients can restore the same checkpoint and then advance independently.
+  const d = structuredClone(snap.data) as Record<string, any>;
   // re-create links and units that were added during play
   const physicalBase = s.links.length;
   void physicalBase;
@@ -169,6 +170,7 @@ export function stateHash(s: Sim): number {
     mix(n.soc);
     mix(n.fuel);
     mix(n.mem);
+    if (n.journalFill > 0) mix(n.journalFill);
     mixInt(n.gState | (n.faults << 4) | (n.on ? 1 << 12 : 0));
   }
   for (const u of s.units) {

@@ -440,6 +440,8 @@ export interface NodeState {
   throttle: number;
   units: number[];
   corrupt: number;
+  /** Fraction of storage occupied by journaled versions since the last scrub. */
+  journalFill: number;
   scadaQ: number;
   garbage: number;
   /** node whose clock this node follows (time server reached) */

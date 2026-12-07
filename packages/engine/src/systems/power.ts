@@ -538,7 +538,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
         n.reason = b >= LINK_BASE ? (links[b - LINK_BASE]!.closed ? Reason.LinkDown : Reason.BreakerOpen) : Reason.NoPower;
       } else {
         n.blame = deficitBlame(s, feeder[i]!);
-        n.reason = Reason.PowerDeficit;
+        n.reason = n.pwr > 0 ? Reason.Brownout : Reason.PowerDeficit;
       }
     }
   }

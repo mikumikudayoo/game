@@ -240,7 +240,7 @@ export class Sim {
         skew: 0, drift: isClock ? (nd.drift ?? (buildRng.float() - 0.5) * 0.05) : 0, timeQ: 1,
         certExp: nd.certExp ?? 1e9, issuer: -1, revoked: false, telem: 0, qual: 1, load: 0,
         sat: (t.consumes ?? []).map(() => 1), happy: 1, blame: NONE, reason: Reason.None, crew: -1,
-        throttle: 1, units: [], corrupt: 0, scadaQ: 1, garbage: 0, tsrc: -1, xload: 0, theta: 0, renew: 0, scrub: 0,
+        throttle: 1, units: [], corrupt: 0, journalFill: 0, scadaQ: 1, garbage: 0, tsrc: -1, xload: 0, theta: 0, renew: 0, scrub: 0,
         since: 0, waterQ: 1,
       };
       if (t.gen?.kind === 'genset') n.gState = 0;

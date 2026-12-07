@@ -179,9 +179,9 @@ export const REASON_HELP: Partial<Record<number, ReasonHelp>> = {
     mechanic: 'blackstart',
   },
   [Reason.StorageFull]: {
-    meaning: 'There is no room left to store more data.',
-    cause: 'The storage reached its capacity.',
-    fix: 'Free space or add capacity.',
+    meaning: 'The storage journal is nearly full. At capacity, existing reads continue but new writes fail.',
+    cause: 'Writes leave old versions of blocks in the journal. Busy arrays fill faster.',
+    fix: 'Select Scrub array. Keep the array powered while it verifies the blocks and reclaims their space.',
     mechanic: 'integrity',
   },
   [Reason.Corruption]: {
@@ -217,6 +217,7 @@ export const REASON_HELP: Partial<Record<number, ReasonHelp>> = {
 
 export const OBJECTIVE_HELP: Partial<Record<ObjectiveKind, string>> = {
   uptime: 'The share of demand you served over the whole shift, weighted by how much each place needs. Brief outages cost little; long ones add up. Judged at the end.',
+  recover: 'Bring the named equipment or service to the condition shown. A check appears when the recovery takes effect.',
   restore: 'Everything must be back to normal before the deadline: power at nearly full for every place, or service good everywhere. Missing the time fails it.',
   protect: 'Keep the named sites above the stated service level. A running outage counts against a grace time, which drains slowly once service is back. Past the grace, it fails.',
   renew: 'Renew the listed certificates before the deadline. Each must have more than a minute of life left when checked.',
@@ -355,7 +356,7 @@ export const MECHANIC_HELP: Record<string, MechanicHelp> = {
     lookFor: 'Look at the telemetry reading. Stale readings mean the picture, not the equipment, may be wrong.',
   },
   scada: {
-    idea: 'Remote control of switches and automatic load shedding travel over the SCADA network, which itself needs power and links.',
+    idea: 'Remote switching travels over the SCADA network. Crews can switch on site and local under-frequency protection can shed load during a communications outage.',
     lookFor: 'Look at the control readings on grid equipment. Without them, you need a crew on site.',
   },
   international: {

@@ -58,7 +58,7 @@ export function livenessSystem(s: Sim): void {
       n.reason = Reason.Rebooting;
     } else if (powerFail) {
       // blame was set by the power system
-      if (n.reason !== Reason.NoPower && n.reason !== Reason.PowerDeficit && n.reason !== Reason.LinkDown && n.reason !== Reason.BreakerOpen) {
+      if (n.reason !== Reason.NoPower && n.reason !== Reason.PowerDeficit && n.reason !== Reason.Brownout && n.reason !== Reason.LinkDown && n.reason !== Reason.BreakerOpen) {
         n.reason = Reason.NoPower;
       }
     } else if (t.gen && n.faults & NF.NOFUEL) {

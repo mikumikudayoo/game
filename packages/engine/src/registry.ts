@@ -228,7 +228,7 @@ export const BUILTIN_TYPES: InfraType[] = [
   }),
   T({
     id: 'scada', domain: 'power', name: 'Grid Control Center', short: 'SCD', shape: 'scada', r: 20, physical: true,
-    desc: 'SCADA. Remote control of substations and plants, and automatic load shedding, run through it. Without it, crews must operate equipment by hand.',
+    desc: 'Remote commands to substations and plants pass through this center. When disconnected, crews operate the equipment on site. Local under-frequency protection stays active.',
     power: { demand: 2, ups: 15 }, builtin: [{ svc: 'scada', cap: 999 }],
     hazard: 0.5, repairTime: 12, rebootTime: 6, mechanic: 'scada', actions: ['repair', 'reboot'],
   }),

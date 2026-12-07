@@ -17,6 +17,12 @@ const OK: Status = { sev: 0, kind: 0 };
 export function nodeStatus(s: Sim, i: number): Status {
   const n = s.nodes[i]!;
   const t = s.types[i]!;
+  // Customer service and physical faults have priority over advisory diagnostics.
+  let advisory = OK;
+  if (n.on && n.alive) {
+    if (n.cold > 0) advisory = { sev: 1, kind: Reason.ColdStart };
+    else if (n.reason === Reason.Unmonitored || n.reason === Reason.NoControl) advisory = { sev: 1, kind: n.reason };
+  }
   if (t.consumes) {
     // a district is an incident when service is bad now AND has been for a
     // moment (happy lags quality): sub-second blips such as a GC pause
@@ -24,7 +30,7 @@ export function nodeStatus(s: Sim, i: number): Status {
     const q = Math.max(n.qual, n.happy);
     if (q < 0.5) return { sev: 2, kind: n.reason || Reason.DepFailure };
     if (q < 0.8) return { sev: 1, kind: n.reason || Reason.DepFailure };
-    return OK;
+    return advisory;
   }
   if (t.depot) return OK;
   if (!n.on) return OK;
@@ -33,9 +39,9 @@ export function nodeStatus(s: Sim, i: number): Status {
     if (n.faults & NF.NOFUEL) return { sev: 2, kind: Reason.NoFuel };
     if (t.gen.kind === 'genset' && n.gState !== GEN_OFF && n.fuel < (t.gen.fuel ?? 1) * 0.25) return { sev: 1, kind: Reason.NoFuel };
     if (t.gen.kind === 'battery' && n.soc < (t.gen.storage ?? 1) * n.scale * 0.15 && n.gOut > 0) return { sev: 1, kind: Reason.PowerDeficit };
-    if (n.freq < 0.97 && n.gOut > 0) return { sev: 1, kind: Reason.PowerDeficit };
+    if (n.freq < 0.97 && n.gOut > 0) return { sev: 1, kind: Reason.Brownout };
     if (n.hp < 0.5) return { sev: 1, kind: Reason.HwFailure };
-    return OK;
+    return advisory;
   }
   if (!n.alive) return { sev: 2, kind: n.reason || Reason.HwFailure };
   let st: Status = OK;
@@ -61,6 +67,7 @@ export function nodeStatus(s: Sim, i: number): Status {
   if (s.has('time') && t.clock && Math.abs(n.skew) > s.params.replayWindow * 0.6) {
     bump(Math.abs(n.skew) > s.params.replayWindow ? 2 : 1, Reason.ClockSkew);
   }
+  if (n.journalFill >= 0.85) bump(n.journalFill >= 1 ? 2 : 1, Reason.StorageFull);
   if (s.has('integrity') && n.corrupt > 0.2) bump(n.corrupt > 0.3 ? 2 : 1, Reason.Corruption);
   for (const u of n.units) {
     const unit = s.units[u]!;
@@ -68,13 +75,14 @@ export function nodeStatus(s: Sim, i: number): Status {
     if (unit.state === UnitRun.Crashed) bump(2, unit.reason || Reason.Crashed);
     else if (unit.deadlock) bump(2, Reason.Deadlock);
     else if (s.has('keys') && s.reg.service(unit.svc).secure && unit.keyAge >= 0.8) bump(unit.keyAge >= 1 ? 2 : 1, Reason.KeyFatigue);
+    if (unit.reason === Reason.Stale) bump(1, Reason.Stale);
     if (pausing) continue;
     // like districts: a dip has to last a moment to count
     const uq = Math.max(unit.q, unit.qs);
     if (uq < 0.4) bump(2, unit.reason || Reason.DepFailure);
     else if (uq < 0.75) bump(1, unit.reason || Reason.Overload);
   }
-  return st;
+  return st.sev ? st : advisory;
 }
 
 export function linkStatus(s: Sim, j: number): Status {

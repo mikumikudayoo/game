@@ -595,12 +595,19 @@ function resolveService(s: Sim, pool: FlowPool, svc: string): void {
         }
       });
     }
+    const stale = svc === 'db' && !!u.cluster && s.has('replication') && u.lag > 3;
     if (svc === 'db' && u.cluster && s.has('consensus')) {
       const w = sdef.writes ?? 0.35;
-      const stale = s.has('replication') && u.lag > 3 ? 0.7 : 1;
-      const f = (1 - w) * stale + w * u.wq;
+      const f = (1 - w) * (stale ? 0.7 : 1) + w * u.wq;
       q *= f;
       qp *= f;
+    }
+    const storageFull = svc === 'storage' && s.has('integrity') && n.journalFill >= 1;
+    if (storageFull) {
+      // The DB's normal read share continues; the write share cannot commit.
+      const readable = 1 - (s.reg.service('db').writes ?? 0.35);
+      q *= readable;
+      qp *= readable;
     }
     if (svc === 'storage' && s.has('integrity') && n.corrupt > 0.3) {
       const f = Math.max(0, 1 - (n.corrupt - 0.3) * 1.4);
@@ -611,7 +618,7 @@ function resolveService(s: Sim, pool: FlowPool, svc: string): void {
     u.qs = approach(u.qs, u.q, s.dt, 0.8);
     u.qp = clamp01(qp);
     // blame
-    if (u.q >= 0.8) {
+    if (u.q >= 0.8 && !stale) {
       if (u.reason !== Reason.Deadlock || !u.deadlock) {
         u.blame = NONE;
         u.reason = Reason.None;
@@ -648,6 +655,12 @@ function resolveService(s: Sim, pool: FlowPool, svc: string): void {
         u.blame = u.node;
         u.reason = Reason.Overload;
       }
+    } else if (storageFull) {
+      u.blame = u.node;
+      u.reason = Reason.StorageFull;
+    } else if (stale && (s.elections[u.cluster] ?? 0) === 0) {
+      u.blame = u.node;
+      u.reason = Reason.Stale;
     } else if (svc === 'db' && u.wq < 0.5 && s.has('consensus')) {
       u.blame = u.blame >= 0 && u.reason === Reason.NoQuorum ? u.blame : u.node;
       u.reason = u.reason === Reason.Election ? Reason.Election : Reason.NoQuorum;
@@ -992,6 +1005,19 @@ export function servicesSystem(s: Sim): void {
       for (const u of n.units) q = Math.min(q, s.units[u]!.q);
       n.qual = n.alive ? q : 0;
     } else n.qual = n.alive ? 1 : 0;
+  }
+  // A missing management channel blocks remote operation, even while customer traffic is fine.
+  // A site designed to run locally has no nominal management path to lose.
+  for (const fi of maint) {
+    const f = pool.flows[fi]!;
+    const n = s.nodes[f.src]!;
+    if (!n.alive || !n.on || n.blame >= 0 || (s.routing.nominal.get(f.svc)?.[n.i] ?? -1) < 0) continue;
+    if (f.maint === MAINT_SCADA && n.scadaQ < 0.5) {
+      n.reason = Reason.NoControl;
+    } else if (f.maint === MAINT_MON && n.telem > 2 && !s.types[n.i]!.scada) {
+      n.reason = Reason.Unmonitored;
+    } else continue;
+    n.blame = f.blame >= 0 ? f.blame : n.i;
   }
   void unitUp;
 }
