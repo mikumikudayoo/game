@@ -1,40 +1,39 @@
 # ENTROPY release readiness
 
-## Baseline
+## Play and install
 
-The remote head of `ccr-b4efe1b5-vzhqqa` was verified as `173a3150ec1e0c7c4bd8a6a8d72a454650d4dca3`. Development continues on `codex/entropy-release`. The baseline GitHub Actions [run 47835543544](https://github.com/mikumikudayoo/game/actions/runs/47835543544) passed its check and browser jobs and retained zero build artifacts.
+The development APK supports Android 8.0 and later. The web ZIP contains the browser game, service worker, icons and installation manifest. Serve the extracted files over HTTPS. In Safari, choose **Share → Add to Home Screen**. Single-player needs one complete web download or an installed APK. Private multiplayer rooms need a reachable ENTROPY server. [Android installation](ANDROID-BUILD.md) · [Server deployment](MULTIPLAYER.md)
 
-A fresh Bun 1.4.5 frozen install and typecheck completed on Linux. All 80 baseline tests passed (4,528 assertions), followed by eight real browser checks including an offline repair. The production client produced eight precache assets totaling 675 KiB, plus its service worker and source maps. The baseline download is named `entropy-173a315-development.zip`.
+## Campaign
 
-## Verification checklist
+All 1,000 shipped shifts passed the structural, introduction-order and quiet-run checks. The expert won 1,000, the casual controller won 915 and idle won zero. The validator ran all three controllers to a terminal result for each level. Ten JSONL artifacts retain every outcome and failure reason. The qualified expert uptime now supplies each level's star par. [Complete campaign run at 41d0ad4](https://github.com/mikumikudayoo/game/actions/runs/47863285231)
 
-- [x] Resolve upstream SHA and create an independent branch.
-- [x] Install frozen dependencies, typecheck the baseline, build and serve the baseline web client.
-- [ ] Build and inspect Android APK, install and launch where a device is available.
-- [x] Verify cached single-player in a browser with network disconnected.
-- [ ] Validate campaign structure, quiet health, introduction order, expert, casual and idle outcomes.
-- [ ] Verify finale feasibility, daily and weekly tuning.
-- [x] Verify meaningful failure states, modifiers and deterministic replays.
-- [x] Test concurrent multiplayer clients, conflict handling and reconnect.
-- [ ] Test save migrations, campaign expansion and level pack import.
-- [x] Inspect mobile UI, contextual help and equipped cosmetics.
-- [ ] Record eight real spectator runs and capture their outcomes.
-- [ ] Verify final typecheck, unit/integration tests, benchmark, production builds and CI.
-- [ ] Deliver the branch, build artifacts and qualification results.
+The first full pass during the takeover produced 968 accepted shifts, 11 idle wins and 21 expert losses. After targeted changes, the second pass produced 1,000 expert wins and four idle wins. In four grid scenarios, automatic transfer kept services online while the primary grid stayed broken. The objectives now require the operator to restore the primary supply. Earlier shifts introduce each system through recoverable faults and short, optional component help. [First run](https://github.com/mikumikudayoo/game/actions/runs/47857627289) · [Second run](https://github.com/mikumikudayoo/game/actions/runs/47860778728) · [Onboarding](ONBOARDING.md)
 
-## Campaign qualification
+The original finale omitted control-network links to its SCADA equipment. The repaired scenario retains its hospital protection and availability targets. A 49-command winning replay maintained 97.16% uptime and recovered grid service at 245.7 seconds. Every command was at least 1.25 simulation seconds apart. Chromium accepted the sequence through 47 radial-menu taps and two inspector taps. The simulation, browser and independent replay ended on tick 6,001 with hash 1192070749. Automation positioned the camera and advanced idle time. [Reproduce the finale](CAMPAIGN-QUALIFICATION.md)
 
-The incumbent controller lost the original finale around 262 seconds. The updated finale connects SCADA plants to the control network and arms the dawn restoration objective after the final trip. Qualification records the result of all three reference controllers on every shipped level. Each CI shard retains its per-level JSONL so an individual loss can be examined and reproduced.
+Save keys follow stable campaign and level IDs. Layout seeds retain generator version 2. Scenario content has a separate version and replay fingerprint. Tests append chapter 13, generate level 1001, migrate a save and play an imported data-only pack offline. [Authoring and expansion](CAMPAIGNS.md)
 
-The first distributed run at `35b7679` checked 1,000 unique levels. It found 968 passing, 11 idle wins and 21 expert losses. Casual won 911. After retuning those 32 levels, the level 933 contract now requires restoring a named line. Qualification runs again on the updated definitions. [First per-level results](https://github.com/mikumikudayoo/game/actions/runs/47857627289)
+## Client and multiplayer
 
+| Area | Verified behavior |
+| --- | --- |
+| Android | Built the APK, inspected package app.entropy.game and launcher MainActivity, verified its v2 signature, and started a campaign shift with Wi-Fi and mobile data disabled on an Android 15 x86-64 emulator. Minimum API 26, target API 37. [Device run](https://github.com/mikumikudayoo/game/actions/runs/47863285565) |
+| Browser and PWA | Real Chromium accepted the installation manifest and icons. Chromium and WebKit both loaded the cached game and repaired an incident after network access to the game was removed. |
+| Touch and accessibility | Tested at 844×390 with actual pointer input. A first-shift recovery, optional component help, zoom, gallery purchase, equipped skin rendering and replay playback have browser coverage. Reduced motion keeps selection, status and ping feedback visible. |
+| Simulation | Stale, Unmonitored, ColdStart, StorageFull, NoControl and Brownout have simulated causes, diagnostic text and recovery tests. All 32 built-in modifiers have behavior coverage. The full 60-second benchmark at 41d0ad4 measured 1,219 ticks/s on level 1000, 61.0 times the required 20 Hz, using the median of three runs. |
+| Shared rooms | Desktop Chromium and mobile WebKit played the same authoritative shift, recovered a dropped connection and reached a shared result. Concurrent repairs sent one crew. Also exercised a live spectator, mobile pings, invitation reuse, ready checks and verified races. The server suite covers the eighth seat and rejects a ninth player. [Hosting and tests](MULTIPLAYER.md) |
+| Recordings | Eight real 844×390 H.264 videos, each at normal simulation speed. The expert won all seven standard shifts. The six-modifier finale lost at 272.9 seconds. Local verification decoded every video and reproduced all eight terminal scores and hashes. [Outcomes and recording script](SPECTATOR.md) |
 
-## Development artifacts and tests
+## Takeover and delivery checklist
 
-The initial APK is `ENTROPY-173a315-development.apk`, 5,279,543 bytes, SHA-256 `86d87c3ed877b7921682925b72b1c69cab1b3c2a7412429d429f13d346c4f6be`. Signature verification passed. AAPT identified package `app.entropy.game`, launcher `.MainActivity`, minimum API 26 and target API 37. A later independently built checkpoint at `6f15d8e` packaged byte-identical web assets from its production build. [Hosted Android build](https://github.com/mikumikudayoo/game/actions/runs/47859901689)
+- [x] Verify the head of Claude's branch as `173a3150ec1e0c7c4bd8a6a8d72a454650d4dca3` and branch independently to `codex/entropy-release`.
+- [x] Freeze-install and build the baseline. All 80 original tests passed with 4,528 assertions. Eight browser steps passed, including an offline repair. [Baseline workflow](https://github.com/mikumikudayoo/game/actions/runs/47835543544)
+- [x] Deliver the first development APK. The baseline APK was 5,279,543 bytes with SHA-256 `86d87c3ed877b7921682925b72b1c69cab1b3c2a7412429d429f13d346c4f6be`. A subsequent build installed and ran offline on the hosted emulator. [Device test](https://github.com/mikumikudayoo/game/actions/runs/47859901689)
+- [x] Qualify all campaign levels, serialized finale input, new mechanics, campaign expansion, replay and offline pack import.
+- [x] Verify cosmetics, multiplayer, spectator isolation and all eight recordings.
+- [ ] Confirm the tagged development build, test results, dated challenge window and published assets.
 
-Desktop and 844×390 Chromium clients played the same authoritative shift. A guest disconnected, rejoined the running simulation and matched its next state hash. Concurrent repair clicks dispatched one crew. A third client spectated the shared result. The multiplayer test suite also exercises eight seats, the ninth-player boundary, readiness, pings and verified seeded races. [Multiplayer](MULTIPLAYER.md)
+Physical Android devices and iPhones were unavailable for this verification. Physical touch comfort, a manual Safari Home Screen installation and enjoyment over extended play need human playtests. The server was exercised locally with independent clients. Public multiplayer hosting is an operator deployment step.
 
-Six new diagnostics and their recovery paths have live simulation regressions. Thirty-two built-in modifiers have behavioral coverage, including client-side visibility effects. The 844×390 touch test dispatches two crews, wins the first shift, spends earned currency, equips a cosmetic and verifies the board's pixels and replay hash. These checks measure outcomes and presentation. Human enjoyment and physical-device ergonomics require player feedback.
-
-The second full run at `70fa813` produced 1,000 expert wins and four idle wins. Working automatic transfer kept services online in those four shifts. Their revised objectives now require recovery of the main grid after backup takes the load. The 75 maps spanning the computing and load-balancing introductions were also tested independently after gating health-checked spreading. All 75 passed and the casual controller won 67. [Second full run](https://github.com/mikumikudayoo/game/actions/runs/47860778728)
+[Reproduction commands and CI](DEVELOPING.md)

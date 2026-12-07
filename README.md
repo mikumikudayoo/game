@@ -5,7 +5,7 @@ A 2D, real-time strategy game about keeping a city connected when its phones, po
 ## Play
 
 - **Android.** Download the development APK from [Releases](https://github.com/mikumikudayoo/game/releases) and open it on Android 8 or later. The game and its assets are bundled in the APK. Android will ask you to allow installation from the app that opened the file.
-- **Browser.** Serve the contents of the web build ZIP from an HTTPS static host. Open the site, select **Campaign**, then **Continue** and **Start shift**. After the first complete load, single-player works offline.
+- **Browser.** Serve the contents of the web build ZIP from an HTTPS static host. Open the site, select **Campaign**, then **Continue · 1** to start the first shift. After the first complete load, single-player works offline.
 - **iPhone and iPad.** Open the HTTPS site in Safari, tap **Share → Add to Home Screen**, then launch from the new icon. Landscape gives the map more room.
 - **Multiplayer.** Connect to the same ENTROPY server in **Settings → Server address** and share a room code. The server and its deployment instructions are in [Multiplayer](docs/MULTIPLAYER.md).
 
