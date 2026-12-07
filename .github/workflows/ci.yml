@@ -29,3 +29,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bunx --no-install playwright install --with-deps chromium
       - run: bun run e2e
+      - run: bun packages/testkit/src/multiplayer-e2e.ts
+      - run: bun packages/testkit/src/modifier-view-e2e.ts
+      - name: Test touch controls, offline community packs and earned rewards
+        run: |
+          bun run preview > /tmp/entropy-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid"' EXIT
+          curl --retry 8 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:4173/ > /dev/null
+          bun packages/testkit/src/community-e2e.ts
+          bun packages/testkit/src/mobile-ui.ts
