@@ -25,7 +25,6 @@ public class LaunchTest {
             click(activity, "Array.from(document.querySelectorAll('nav button')).find(b => b.textContent.includes('Campaign'))");
             click(activity, "document.querySelector('.level-card .play')");
             await(activity, "!!document.querySelector('.hud-top')");
-            evaluate(activity, "document.querySelector('.banner .btn.primary')?.click()");
             await(activity, "!!document.querySelector('.clock')?.textContent");
             String start = evaluate(activity, "document.querySelector('.clock').textContent");
             long end = SystemClock.elapsedRealtime() + 30000;
