@@ -2,7 +2,8 @@
 import type { Database } from 'bun:sqlite';
 import { loadSave, mergeSaves, type BoardReply, type RegisterReply, type ResultReply, type SaveData } from '@entropy/protocol';
 import { checkToken, hashToken, newToken } from './db.ts';
-import { verifyResult } from './verify.ts';
+import { BusyError, type VerifyPool } from './verify-pool.ts';
+import { parseReplay } from './verify.ts';
 
 export const MAX_SAVE_BYTES = 1024 * 1024;
 export const MAX_RESULT_BYTES = 4 * 1024 * 1024;
@@ -69,7 +70,7 @@ const cleanName = (s: unknown): string => {
 };
 
 /** Returns a response for /api/* and /healthz, or null for other paths. */
-export async function handleApi(req: Request, db: Database): Promise<Response | null> {
+export async function handleApi(req: Request, db: Database, pool: VerifyPool): Promise<Response | null> {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path !== '/healthz' && !path.startsWith('/api/')) return null;
@@ -85,7 +86,7 @@ export async function handleApi(req: Request, db: Database): Promise<Response | 
       case 'PUT /api/save':
         return await putSave(req, db);
       case 'POST /api/results':
-        return await postResult(req, db);
+        return await postResult(req, db, pool);
       case 'GET /api/board':
         return board(url, db);
     }
@@ -157,11 +158,21 @@ export function rankOf(db: Database, scenarioId: string, playerId: string, score
   return r.n + 1;
 }
 
-async function postResult(req: Request, db: Database): Promise<Response> {
+async function postResult(req: Request, db: Database, pool: VerifyPool): Promise<Response> {
   const id = authed(req, db);
   if (!id) return fail(401, 'unauthorized');
   const b = (await readJson(req, MAX_RESULT_BYTES)) as { replay?: unknown; name?: unknown } | null;
-  const v = verifyResult(b?.replay);
+  const shape = parseReplay(b?.replay);
+  if (typeof shape === 'string') return fail(400, shape);
+  let v;
+  try {
+    v = await pool.verify(b!.replay);
+  } catch (e) {
+    if (!(e instanceof BusyError)) throw e;
+    const res = fail(503, 'verification is busy, try again shortly');
+    res.headers.set('Retry-After', '10');
+    return res;
+  }
   if (!v.valid) return fail(400, v.error ?? 'bad replay');
   const replay = b!.replay as { scenarioId: string; mods: string[]; ticks: number };
   const name = cleanName(b?.name);

@@ -4,6 +4,7 @@ import type { ServerWebSocket } from 'bun';
 import { MAX_FRAME_BYTES, NET_VERSION, decode, encode, type ClientMsg, type ServerMsg } from '@entropy/protocol';
 import { MAX_RESULT_BYTES, handleApi, withCors } from './api.ts';
 import { openDb } from './db.ts';
+import { VerifyPool } from './verify-pool.ts';
 import { Hub, send, sendError, type HubOptions, type Peer, type Room } from './rooms.ts';
 
 const PING_EVERY_MS = 5000;
@@ -11,7 +12,9 @@ const BURST = 60;
 const SUSTAINED_PER_S = 30;
 const MAX_BUFFERED = 8 * 1024 * 1024;
 
-export interface ServerOptions extends HubOptions {
+export interface ServerOptions extends Omit<HubOptions, 'pool'> {
+  /** verification workers; defaults to a pool sized from ENTROPY_VERIFY_WORKERS */
+  pool?: VerifyPool;
   port?: number;
   /** SQLite path, or ':memory:' */
   dbPath?: string;
@@ -63,7 +66,8 @@ const randomSecret = (): string => {
 
 export function startServer(opts: ServerOptions = {}): RunningServer {
   const db = openDb(opts.dbPath);
-  const hub = new Hub(opts);
+  const pool = opts.pool ?? new VerifyPool();
+  const hub = new Hub({ ...opts, pool });
   const conns = new Set<Conn>();
 
   const server = Bun.serve<Conn>({
@@ -75,7 +79,7 @@ export function startServer(opts: ServerOptions = {}): RunningServer {
         if (srv.upgrade(req, { data: new Conn() })) return undefined;
         return withCors(new Response('expected a WebSocket upgrade', { status: 426 }));
       }
-      const res = await handleApi(req, db);
+      const res = await handleApi(req, db, pool);
       return res ?? withCors(new Response('not found', { status: 404 }));
     },
     websocket: {
@@ -141,6 +145,7 @@ export function startServer(opts: ServerOptions = {}): RunningServer {
     stop() {
       clearInterval(pinger);
       hub.stop();
+      pool.close();
       server.stop(true);
       db.close();
     },
