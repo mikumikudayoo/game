@@ -34,7 +34,7 @@ export class Matchmaker {
       const level = systemsLevel(room.scenarioId);
       if (room.isPublic && room.mode === mode && room.state === 'lobby' && room.members.length < room.maxPlayers
         && level !== null && chapterOf(level).id === band) {
-        room.join(peer, false);
+        room.join(peer, false, true);
         return;
       }
     }
@@ -86,7 +86,7 @@ export class Matchmaker {
       for (const p of peers) sendTo(p, { t: 'error', code: 'bad-scenario', text: 'Could not build a match' });
       return;
     }
-    for (const p of peers) room.join(p, false);
-    this.hub.later(this.opts.countdownMs, () => room.forceStart());
+    for (const p of peers) room.join(p, false, true);
+    this.hub.later(this.opts.countdownMs, () => room.startMatched());
   }
 }

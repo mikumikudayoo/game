@@ -289,6 +289,27 @@ describe('race', () => {
 });
 
 describe('quick match', () => {
+  test('a player can cancel readiness during the countdown', async () => {
+    const a = await TestClient.open(srv.url, 'Q1');
+    const b = await TestClient.open(srv.url, 'Q2');
+    try {
+      a.send({ t: 'quick', mode: 'coop', band: 2 });
+      b.send({ t: 'quick', mode: 'coop', band: 2 });
+      const info = await b.waitType('room');
+      expect(info.room.players.every(member => member.ready)).toBe(true);
+      b.send({ t: 'ready', ready: false });
+      await a.wait(msg => msg.t === 'room' && msg.room.players.some(member => !member.ready));
+      await sleep(450);
+      expect(srv.hub.rooms.get(info.room.code)!.state).toBe('lobby');
+      b.send({ t: 'ready', ready: true });
+      await a.wait(msg => msg.t === 'room' && msg.room.players.length === 2 && msg.room.players.every(member => member.ready));
+      a.send({ t: 'start' });
+      await a.waitType('start');
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
   test('two waiting players get a public room that starts after the countdown', async () => {
     const a = await TestClient.open(srv.url, 'Q1');
     const b = await TestClient.open(srv.url, 'Q2');

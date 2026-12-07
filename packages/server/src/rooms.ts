@@ -101,7 +101,7 @@ export function prepareScenario(scenarioId: unknown, mods: unknown): Prepared | 
   const lvl = resolveScenario(scenarioId);
   if (!lvl) return null;
   const all = [...new Set([...(mods as string[]), ...lvl.mods])].sort();
-  if (!checkModifiers(all, lvl.def.mechanics).ok) return null;
+  if (!checkModifiers(all, lvl.def).ok) return null;
   return { def: lvl.def, mods: all };
 }
 
@@ -192,14 +192,14 @@ export class Room {
   // ------------------------------------------------------------------ membership
 
   /** Add a peer as a player (lobby only) or a spectator. Returns false after sending an error. */
-  join(peer: Peer, spectate: boolean): boolean {
+  join(peer: Peer, spectate: boolean, ready = false): boolean {
     if (!spectate && this.state === 'lobby') {
       if (this.members.length >= this.maxPlayers) {
         sendError(peer, 'full', 'The room is full');
         return false;
       }
       const slot = this.members.length;
-      this.members.push({ slot, peer, session: peer.session, playerId: peer.playerId, name: this.isPublic ? `Operator ${slot + 1}` : peer.name, ready: false, droppedAt: 0, gone: false, lastCursor: 0, lastPing: 0 });
+      this.members.push({ slot, peer, session: peer.session, playerId: peer.playerId, name: this.isPublic ? `Operator ${slot + 1}` : peer.name, ready, droppedAt: 0, gone: false, lastCursor: 0, lastPing: 0 });
       peer.room = this;
       peer.slot = slot;
       this.fixHost();
@@ -375,9 +375,10 @@ export class Room {
     this.begin();
   }
 
-  /** Start regardless of ready flags (matchmaking countdown). */
-  forceStart(): void {
-    if (this.state === 'lobby' && this.connected().length > 0) this.begin();
+  /** Quick match counts as ready. Anyone can withdraw readiness before the countdown ends. */
+  startMatched(): void {
+    const live = this.connected();
+    if (this.state === 'lobby' && live.length && live.every(member => member.ready)) this.begin();
   }
 
   private begin(): void {
