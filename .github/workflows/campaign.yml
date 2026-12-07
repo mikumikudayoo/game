@@ -1,0 +1,33 @@
+name: Campaign qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/entropy-release]
+
+jobs:
+  campaign:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[validate campaign]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Run interleaved campaign scenarios
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          count=$(bun -e "import { MAIN_LEVELS } from './packages/procgen/src/chapters.ts'; console.log(MAIN_LEVELS)")
+          levels=$(seq "$SHARD" 10 "$count" | paste -sd,)
+          bun run validate:campaign --levels "$levels" --jobs 3 --report "campaign-$SHARD.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campaign-${{ matrix.shard }}
+          path: campaign-*.jsonl
+          if-no-files-found: error
