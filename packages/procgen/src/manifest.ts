@@ -12,7 +12,7 @@
  * version, attempt), and the attempt per level comes from validation data
  * recorded offline by the reference bot.
  */
-import { brownout, datacenter, firstCall } from '@entropy/content';
+import { brownout, datacenter, firstCall, deadlockLesson, queuesLesson, replicationLesson, timeLesson } from '@entropy/content';
 import type { ScenarioDef } from '@entropy/engine';
 import { CHAPTERS, type ChapterDef, chapterOf, difficultyAt, introducedAt, type LevelKind, levelKind, MAIN_LEVELS } from './chapters.ts';
 import { finale } from './finale.ts';
@@ -62,6 +62,10 @@ const VALIDATION = validation as ValidationData;
 const HANDCRAFTED: Record<number, { scenario: string; make: () => ScenarioDef }> = {
   1: { scenario: 'first-call', make: firstCall },
   150: { scenario: 'brownout', make: brownout },
+  220: { scenario: 'lesson-queues', make: queuesLesson },
+  362: { scenario: 'lesson-time', make: timeLesson },
+  435: { scenario: 'lesson-replication', make: replicationLesson },
+  455: { scenario: 'lesson-deadlock', make: deadlockLesson },
   850: { scenario: 'datacenter', make: datacenter },
   1000: { scenario: 'finale', make: finale },
 };
