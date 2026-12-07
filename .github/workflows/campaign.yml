@@ -31,3 +31,43 @@ jobs:
           name: campaign-${{ matrix.shard }}
           path: campaign-*.jsonl
           if-no-files-found: error
+
+  tune:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[tune levels]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Search the requested scenarios and retain each chosen variant
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          text = json.load(open(os.environ['GITHUB_EVENT_PATH']))['head_commit']['message']
+          match = re.search(r'^Levels ([0-9]+(?:,[0-9]+)*)$', text, re.MULTILINE)
+          if not match:
+              raise SystemExit('Commit body must list the levels to tune')
+          numbers = sorted(set(map(int, match.group(1).split(','))))
+          shard = int(os.environ['SHARD'])
+          with open(f'tuning-{shard}.jsonl', 'w') as report:
+              for n in numbers[shard::8]:
+                  proc = subprocess.run(['bun', 'packages/tools/src/tune.ts', '--worker', '--from', str(n), '--to', str(n)],
+                                        stdout=subprocess.PIPE, text=True, check=True)
+                  row = json.loads(proc.stdout)
+                  assert row['n'] == n
+                  report.write(json.dumps(row) + '\n')
+                  print(json.dumps(row), flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tuning-${{ matrix.shard }}
+          path: tuning-*.jsonl
