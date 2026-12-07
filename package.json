@@ -20,6 +20,9 @@
     "android:apk": "bun run android:sync && cd android && ./gradlew assembleDebug"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
     "@types/bun": "1.4.5",
     "typescript": "5.9.3"
   }

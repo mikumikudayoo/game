@@ -53,3 +53,29 @@ The Android scripts and `bun run server` are defined in `package.json` but were 
 - `e2e` (after `check` passes): installs Playwright without saving it to `package.json`, installs Chromium with `npx playwright install --with-deps chromium`, then `bun run e2e`.
 
 There are no deploy steps. The workflow has not run on GitHub; only the commands in it were run locally, except the Playwright install steps.
+
+## Android
+
+The Android app wraps the built web client (`packages/client/dist`) in a Capacitor WebView. The project is in `android/`; the config is `capacitor.config.ts` (app id `app.entropy.game`, https scheme, no dev server URL). Orientation is not locked.
+
+Prerequisites (versions used for the debug build):
+
+- JDK 21.
+- Node 24 or newer on `PATH`. The Capacitor 9 CLI refuses to run on older Node. Bun runs the web build; `cap` needs Node.
+- Android SDK with `platform-tools`, `platforms;android-37.0` and `build-tools;37.0.0`, plus accepted licenses (`sdkmanager --licenses`). Set `ANDROID_HOME` and `ANDROID_SDK_ROOT` to the SDK directory, or write `sdk.dir=<path>` to `android/local.properties` (git-ignored).
+- Capacitor 9.1.0 (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, dev dependencies). Gradle 9.8.2 and Android Gradle Plugin 9.4.1 come from the generated wrapper. compileSdk and targetSdk are 37, minSdk 26.
+
+Commands:
+
+```
+bun install
+bun run android:apk     # builds the web client, runs cap sync, then gradlew assembleDebug
+```
+
+`bun run android:sync` only rebuilds the web client and copies it into `android/app/src/main/assets/public`.
+
+Output: `android/app/build/outputs/apk/debug/app-debug.apk` (about 5 MB). Install it with `adb install -r <path>`.
+
+The web assets are copied at sync time and are not committed. Run `android:sync` after any client change. The service worker is not registered inside the app (`main.ts` skips it when running natively).
+
+Not verified: running the APK on a device or emulator. The build was done in a container with no emulator, so launch, touch input, orientation changes and save/load inside the WebView are untested. The debug APK is signed with the debug key; there is no release signing setup.
