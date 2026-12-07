@@ -13,13 +13,12 @@ Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 | `bun test` | All unit tests. |
 | `bun run typecheck` | `tsc -p tsconfig.json --noEmit`. |
 | `bun run tools help` | Lists the level tools. `bun run tools <command> ...` runs one. |
-| `bun run validate:campaign` | Checks levels with `tools campaign`: structure, quiet run, introduction order, and the reference bot must win. Options `--from N --to M --jobs J` (defaults 1, 1000, 4). Exits 1 if any level fails. |
+| `bun run validate:campaign` | Checks levels with `tools campaign`: structure, quiet run, introduction order, an expert win and an idle loss. The validator also records a casual run. Options `--from N --to M --jobs J` (defaults 1, 1000, 4). Exits 1 if any level fails. |
 | `bun run bench -- --quick` | Simulation, snapshot, hash, generation and load timings. See below. |
 | `bun run e2e` | Builds the client and drives it in Chromium. See below. |
 | `bun run android:sync` | Builds, then runs `cap sync android`. |
 | `bun run android:apk` | Runs `android:sync`, then `gradlew assembleDebug` in `android/`. |
 
-The Android scripts and `bun run server` are defined in `package.json` but were not run while writing this file.
 
 ### Tools
 
@@ -56,26 +55,10 @@ Deployment and device verification are tracked in [Release readiness](RELEASE.md
 
 ## Android
 
-The Android app wraps the built web client (`packages/client/dist`) in a Capacitor WebView. The project is in `android/`; the config is `capacitor.config.ts` (app id `app.entropy.game`, https scheme, no dev server URL). Orientation is not locked.
+See [Android build and device test](ANDROID-BUILD.md) for SDK packages, APK signing and emulator commands. The APK includes the entire web client. The reproducible Gradle wrapper targets Android API 37 and supports devices from API 26.
 
-Prerequisites (versions used for the debug build):
+## Release qualification and recordings
 
-- JDK 21.
-- Node 24 or newer on `PATH`. The Capacitor 9 CLI refuses to run on older Node. Bun runs the web build; `cap` needs Node.
-- Android SDK with `platform-tools`, `platforms;android-37.0` and `build-tools;37.0.0`, plus accepted licenses (`sdkmanager --licenses`). Set `ANDROID_HOME` and `ANDROID_SDK_ROOT` to the SDK directory, or write `sdk.dir=<path>` to `android/local.properties` (git-ignored).
-- Capacitor 9.1.0 (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, dev dependencies). Gradle 9.8.2 and Android Gradle Plugin 9.4.1 come from the generated wrapper. compileSdk and targetSdk are 37, minSdk 26.
+A commit on the development branch with `[validate campaign]` in its message starts ten interleaved qualification jobs. Each runs structure, quiet simulation, introduction order, expert, casual and idle checks. Download every JSONL report before updating recorded pars. See [Campaign qualification](CAMPAIGN-QUALIFICATION.md).
 
-Commands:
-
-```
-bun install
-bun run android:apk     # builds the web client, runs cap sync, then gradlew assembleDebug
-```
-
-`bun run android:sync` only rebuilds the web client and copies it into `android/app/src/main/assets/public`.
-
-Output: `android/app/build/outputs/apk/debug/app-debug.apk` (about 5 MB). Install it with `adb install -r <path>`.
-
-The web assets are copied at sync time and are not committed. Run `android:sync` after any client change. The service worker is not registered inside the app (`main.ts` skips it when running natively).
-
-Not verified: running the APK on a device or emulator. The build was done in a container with no emulator, so launch, touch input, orientation changes and save/load inside the WebView are untested. The debug APK is signed with the debug key; there is no release signing setup.
+Tags matching `v*-preview.*` run the playable development release workflow. It builds the production web ZIP, builds and tests the signed debug APK on an emulator, and records eight actual game-client runs. Once those jobs succeed, it uploads the builds, individual MP4 files, screenshots, replay data and checksums to a GitHub prerelease. Each job uses the source tree at the tag. See [Spectator and recording](SPECTATOR.md).
