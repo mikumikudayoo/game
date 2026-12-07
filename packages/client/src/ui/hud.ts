@@ -29,16 +29,18 @@ export class Hud {
   private feed = h('section', { class: 'feed panel', 'aria-label': 'Incidents' });
   private feedList = h('ul');
   private feedCount = h('span', { class: 'count' });
-  private feedSig = '';
+  private feedSig: string | null = null;
+  private feedToggle = h('button', { class: 'feed-toggle', 'aria-expanded': 'true' });
+  private goalList = h('div', { class: 'goal-list' });
   private objectives = h('section', { class: 'objectives panel', 'aria-label': 'Objectives' });
-  private objSig = '';
+  private objSig: string | null = null;
   private toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
   private coach = h('div', { class: 'coach panel', hidden: true, role: 'status' });
   private coachText = h('p');
   private coachStep = h('span', { class: 'step' });
   private lastToast = new Map<string, number>();
 
-  constructor(private sim: Sim, private cb: HudCallbacks, opts: { canPause: boolean; canSpeed: boolean }) {
+  constructor(private sim: Sim, private cb: HudCallbacks, private opts: { canPause: boolean; canSpeed: boolean; hintsHidden(): boolean; badge: string }) {
     const speeds: [number, 'pause' | 'play' | 'fast', string][] = [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [2, 'fast', 'Double speed']];
     const speedBox = h('div', { class: 'speed hud-block', role: 'group', 'aria-label': 'Game speed' });
     for (const [v, ic, label] of speeds) {
@@ -51,7 +53,7 @@ export class Hud {
     }
     const left = h('div', { class: 'panel hud-block' },
       h('button', { class: 'btn ghost icon-btn', 'aria-label': 'Menu', onclick: () => this.cb.menu() }, icon('menu')),
-      h('div', { class: 'hud-title' }, this.title, this.clock),
+      h('div', { class: 'hud-title' }, this.title, h('div', { class: 'clock-row' }, this.clock, opts.badge ? h('span', { class: 'hud-badge', 'aria-label': `Callsign badge ${opts.badge}` }, opts.badge) : null)),
       speedBox,
     );
     this.trustMeter.append(
@@ -68,9 +70,15 @@ export class Hud {
       h('div', { class: 'item', title: 'Crews (filled = busy)' }, h('small', null, 'Crews'), this.crews),
     );
     const top = h('div', { class: 'hud-top' }, left, this.trustBox, right);
-    const feedHead = h('header', null, h('span', null, 'Incidents'), this.feedCount);
-    feedHead.addEventListener('click', () => this.feed.classList.toggle('collapsed'));
-    this.feed.append(feedHead, this.feedList);
+    this.feedToggle.append('Incidents', this.feedCount);
+    this.feedToggle.addEventListener('click', () => this.foldFeed(!this.feed.classList.contains('collapsed')));
+    this.feed.append(h('header', null, this.feedToggle), this.feedList);
+    const goalToggle = h('button', { class: 'goal-toggle', 'aria-expanded': 'false' }, icon('flag'), 'Goals');
+    goalToggle.addEventListener('click', () => {
+      const expanded = this.objectives.classList.toggle('expanded');
+      goalToggle.setAttribute('aria-expanded', String(expanded));
+    });
+    this.objectives.append(goalToggle, this.goalList);
     this.coach.append(this.coachText, this.coachStep, h('button', { class: 'btn ghost', onclick: () => this.cb.skipTutorial() }, 'Skip'));
     this.el = h('div', { class: 'passthrough', style: 'position:absolute;inset:0' }, top, this.feed, this.objectives, this.toasts, this.coach);
     this.title.textContent = sim.def.title;
@@ -78,12 +86,13 @@ export class Hud {
 
   foldFeed(fold: boolean): void {
     this.feed.classList.toggle('collapsed', fold);
+    this.feedToggle.setAttribute('aria-expanded', String(!fold));
   }
 
   setSim(sim: Sim): void {
     this.sim = sim;
-    this.feedSig = '';
-    this.objSig = '';
+    this.feedSig = null;
+    this.objSig = null;
     this.title.textContent = sim.def.title;
   }
 
@@ -119,7 +128,8 @@ export class Hud {
     const sim = this.sim;
     const list = [...sim.incidents.values()].sort((a, b) => b.sev - a.sev || a.start - b.start);
     // group symptoms under shared roots: show roots first, then the rest
-    const sig = list.map((i) => `${i.id}:${i.sev}:${i.root}:${Math.floor((sim.time - i.start) / 5)}`).join(',');
+    const blind = this.opts.hintsHidden();
+    const sig = String(blind) + list.map((i) => `${i.id}:${i.sev}:${i.root}:${Math.floor((sim.time - i.start) / 5)}`).join(',');
     this.feedCount.textContent = String(list.length);
     if (sig === this.feedSig) return;
     this.feedSig = sig;
@@ -130,24 +140,25 @@ export class Hud {
     }
     const roots = new Map<Ref, Incident[]>();
     for (const inc of list) {
-      const arr = roots.get(inc.root) ?? [];
+      const groupKey = blind ? inc.target : inc.root;
+      const arr = roots.get(groupKey) ?? [];
       arr.push(inc);
-      roots.set(inc.root, arr);
+      roots.set(groupKey, arr);
     }
     let shown = 0;
     for (const inc of list) {
       if (shown >= 12) break;
-      const isRoot = inc.root === inc.target;
-      const group = roots.get(inc.root)!;
+      const isRoot = !blind && inc.root === inc.target;
+      const group = roots.get(blind ? inc.target : inc.root)!;
       // collapse symptoms that share a root into one line under it
-      if (!isRoot && group.some((g) => g.target === inc.root)) continue;
+      if (!blind && !isRoot && group.some((g) => g.target === inc.root)) continue;
       if (!isRoot && group[0] !== inc) continue;
       shown++;
       const extra = group.length > 1 ? ` · ${group.length} affected` : '';
       const reason = REASON_LABEL[inc.kind] ?? 'fault';
       const glyph = isRoot ? '◆' : inc.sev >= 2 ? '✕' : '▲';
-      const target = isRoot ? inc.target : inc.root !== NONE ? inc.root : inc.target;
-      const label = isRoot ? sim.refName(inc.target) : sim.refName(inc.target);
+      const target = blind || inc.root === NONE ? inc.target : inc.root;
+      const label = sim.refName(inc.target);
       this.feedList.append(
         h('li', { class: `sev${inc.sev}${isRoot ? ' root' : ''}` },
           h('button', { onclick: () => this.cb.focus(target), 'aria-label': `${label}: ${reason}` },
@@ -165,9 +176,10 @@ export class Hud {
     const sig = sim.objectives.map((o) => `${o.done}${o.failed}${Math.round(o.progress * 100)}`).join('|');
     if (sig === this.objSig) return;
     this.objSig = sig;
-    clear(this.objectives);
+    this.objectives.hidden = !sim.objectives.length;
+    clear(this.goalList);
     for (const o of sim.objectives) {
-      this.objectives.append(
+      this.goalList.append(
         h('div', { class: o.done ? 'done' : o.failed ? 'failed' : '' },
           h('span', { class: 'mark' }, o.done ? '✓' : o.failed ? '✕' : '◇'),
           h('span', null, ...termText(o.label, sim.def.mechanics)),

@@ -4,14 +4,15 @@
  */
 import {
   collection, COSMETICS, type Cosmetic, CRAFT_COST, craft, DUPLICATE_SHARDS, equip, equipped, ODDS, openCapsule, type OpenResult, owns,
-  PITY_LIMIT, RARITIES, type Rarity, SLOT_NAMES, type Slot,
+  SHARDS_PER_STAR, PITY_LIMIT, RARITIES, type Rarity, SLOT_NAMES, type Slot,
 } from '@entropy/content';
+import { achievements } from '../progress.ts';
 import { audio } from '../audio.ts';
 import { commit, save } from '../store.ts';
 import { clear, h, icon } from './dom.ts';
 
 const RARITY_NAME: Record<Rarity, string> = { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
-const SLOTS: Slot[] = ['crew', 'backdrop', 'particle', 'badge'];
+const SLOTS: Slot[] = ['crew', 'backdrop', 'particle', 'chassis', 'repair', 'sound', 'badge'];
 
 /** A small picture of a cosmetic, drawn as SVG so it needs no assets. */
 function swatch(c: Cosmetic): SVGSVGElement {
@@ -55,6 +56,21 @@ function swatch(c: Cosmetic): SVGSVGElement {
       else if (st === 'comet') for (let k = 0; k < 4; k++) el('rect', { x: String(x - k * 2.6 - 1.2), y: String(y + k * 1.6 - 1.2), width: '2.4', height: '2.4', fill: '#2de2e6', opacity: String(1 - k * 0.25) });
       else el('rect', { x: String(x - 1.5), y: String(y - 1.5), width: '3', height: '3', fill: '#2de2e6' });
     }
+  } else if (c.slot === 'chassis') {
+    el('rect', { x: '8', y: '8', width: '24', height: '24', rx: '4', fill: '#18363e', stroke: '#2de2e6' });
+    if (c.look.finish !== 'plain') {
+      for (const y of [14, 20, 26]) {
+        const d = c.look.finish === 'brushed' ? `M12 ${y + 2} l16 -4` : `M12 ${y} h6 l3 -3 h7`;
+        el('path', { d, fill: 'none', stroke: '#88dadf' });
+      }
+    }
+  } else if (c.slot === 'repair') {
+    el('circle', { cx: '20', cy: '20', r: '8', fill: 'none', stroke: '#3cffa0' });
+    if (c.look.effect === 'echo') el('circle', { cx: '20', cy: '20', r: '14', fill: 'none', stroke: '#9fe8ff' });
+    if (c.look.effect === 'burst') for (let i = 0; i < 8; i++) el('path', { d: 'M20 8v-4', transform: `rotate(${i * 45} 20 20)`, stroke: '#9fe8ff' });
+  } else if (c.slot === 'sound') {
+    const d = c.look.voice === 'glass' ? 'M4 21q4 -18 8 0t8 0t8 0t8 0' : 'M4 24h4V13h8v14h8V13h8v11h4';
+    el('path', { d, fill: 'none', stroke: '#b388ff', 'stroke-width': '2' });
   } else {
     const t = el('text', { x: '20', y: '24', 'text-anchor': 'middle', fill: '#e8f1ff', 'font-size': '7', 'font-weight': '700' });
     t.textContent = c.look.text || '—';
@@ -144,6 +160,7 @@ export function capsuleScreen(back: () => void): HTMLElement {
 
   const odds = h('section', { class: 'odds panel' },
     h('h3', null, 'Odds per capsule'),
+    h('p', { class: 'note' }, `Each new star earns ${SHARDS_PER_STAR} shards. Choose Make in the collection to unlock a specific item.`),
     h('table', null, h('tbody', null,
       ...RARITIES.map((r) => h('tr', { class: `r-${r}` },
         h('td', null, RARITY_NAME[r]),
@@ -165,6 +182,8 @@ export function capsuleScreen(back: () => void): HTMLElement {
       h('h1', null, 'Locker'),
       h('span', { class: 'grow' }),
     ),
+    h('details', { class: 'achievements panel' }, h('summary', null, 'Achievements'),
+      ...achievements(s).map((a) => h('div', { class: a.earned ? 'earned' : '' }, h('span', { 'aria-label': a.earned ? 'Earned' : 'Locked' }, a.earned ? '✓' : '◇'), h('b', null, a.name), a.detail))),
     h('div', { class: 'screen-body locker-body' },
       h('div', { class: 'locker-left' }, head, reveal, odds),
       items,

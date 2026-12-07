@@ -25,7 +25,8 @@ import { MpModel, multiplayerScreen, newDraft, offeredLevels, standingsList, typ
 import { LocalDriver } from './driver.ts';
 import { NetClient, NetDriver, wsUrl } from './net.ts';
 import { cloud } from './sync.ts';
-import { save, commit, record } from './store.ts';
+import { creditShift } from './progress.ts';
+import { save, commit } from './store.ts';
 
 export class App {
   private game: GameScreen | null = null;
@@ -112,7 +113,8 @@ export class App {
     view.reducedMotion = st.reducedMotion ?? (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
     view.colorblind = st.colorblind;
     const look = lookOf(save().capsules);
-    view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle };
+    audio.soundPack = look.sound;
+    view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle, chassis: look.chassis };
     const resize = () => {
       r.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
       r.fitWorld(sim);
@@ -533,58 +535,7 @@ export class App {
     const won = r.status === 'won';
     const endless = r.def.tags?.includes('endless') ?? false;
     const shift = r.mode === 'daily' || r.mode === 'weekly';
-    s.stats.played++;
-    s.stats.playSeconds += r.time;
-    s.stats.combos += r.score.combos;
-    s.stats.bestCombo = Math.max(s.stats.bestCombo, r.score.bestCombo);
-    s.stats.prevented += r.score.prevented;
-    let tokens = 0;
-    let newBest = false;
-    let stars = 0;
-    const notes: string[] = [];
-    if (endless) {
-      // records per map size, not per random map
-      const key = `endless:${r.def.id.split(':')[1]}`;
-      const rec = record(key);
-      rec.plays++;
-      const prev = rec.bestTime ?? 0;
-      if (r.time > prev) {
-        rec.bestTime = r.time;
-        newBest = prev > 0;
-        // a capsule for every five minutes added to your longest hold
-        tokens += Math.floor(r.time / 300) - Math.floor(prev / 300);
-      }
-      if (r.ranked) rec.best = Math.max(rec.best, r.score.total);
-      s.stats.endlessBest = Math.max(s.stats.endlessBest, r.time);
-    } else {
-      const rec = record(r.def.id);
-      const prevBest = rec.best;
-      rec.plays++;
-      if (won) {
-        rec.wins++;
-        s.stats.won++;
-        // practice runs (unranked modifiers) count as wins but earn one star at most
-        stars = r.ranked ? r.score.stars : Math.min(1, r.score.stars);
-        if (r.ranked && r.score.total > rec.best) {
-          rec.best = r.score.total;
-          newBest = prevBest > 0;
-        }
-        if (stars > rec.stars) {
-          tokens += stars - rec.stars;
-          rec.stars = stars;
-        }
-        if (r.ranked) rec.byMods[chk.key] = Math.max(rec.byMods[chk.key] ?? 0, r.score.total);
-        if (shift) {
-          if (!s.daily[r.def.id]) {
-            tokens += 1;
-            notes.push(`First ${r.mode === 'daily' ? 'daily' : 'weekly'} win: +1 capsule`);
-          }
-          s.daily[r.def.id] = Math.max(s.daily[r.def.id] ?? 0, r.score.total);
-        }
-      }
-    }
-    if (r.def.tags?.includes('community')) tokens = 0;
-    s.capsules.tokens += tokens;
+    const { tokens, shards, stars, newBest, firstShift, milestones } = creditShift(s, r);
     s.replays.unshift({ id: `${Date.now().toString(36)}`, scenarioId: r.def.id, title: r.def.title, date: Date.now(), score: r.score.total, status: r.status, data: r.replay, fingerprint: defFingerprint(r.def) });
     s.replays = s.replays.slice(0, 20);
     commit(true);
@@ -623,7 +574,14 @@ export class App {
     const heading = endless ? 'TRUST GONE' : won ? 'SHIFT SURVIVED' : 'SHIFT LOST';
     const color = endless ? 'var(--warn)' : won ? 'var(--ok)' : 'var(--fail)';
     const campaign = r.mode === 'campaign';
+    const showCard = () => {
+      this.endGame();
+      this.startAttract();
+      this.show(h('div', { class: 'screen' }, card));
+    };
+    const badge = lookOf(s.capsules).badge;
     const card = h('div', { class: 'results panel', role: 'dialog', 'aria-label': heading },
+      badge ? h('div', { class: 'callsign' }, s.name, h('span', null, badge)) : null,
       h('h1', { style: `color:${color}` }, heading),
       h('div', { class: 'why' }, endless ? `You held the grid for ${fmtT(r.time)}.` : r.reason),
       won ? h('div', { class: 'stars', 'aria-label': `${stars} stars` }, '★'.repeat(stars) + '☆'.repeat(3 - stars)) : null,
@@ -635,9 +593,11 @@ export class App {
       !r.ranked ? h('div', { class: 'note' }, 'Practice run: counts as a win, one star at most, no best score') : null,
       h('table', null, h('tbody', null, ...rows)),
       h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · diagnosis ${Math.round(r.score.diagnostic * 100)}% · best chain ×${r.score.bestCombo} · ${r.score.prevented} failures prevented`),
-      ...notes.map((n) => h('p', null, n)),
+      firstShift ? h('p', null, `First ${r.mode} win · bonus capsule`) : null,
+      ...milestones.map((a) => h('div', { class: 'milestone' }, icon('trophy'), a.name)),
       r.rewinds ? h('div', { class: 'note small' }, `Rewound ${r.rewinds} ${r.rewinds === 1 ? 'time' : 'times'}`) : null,
       tokens ? h('p', null, `+${tokens} recovery capsule${tokens > 1 ? 's' : ''} in the locker`) : null,
+      shards ? h('p', { class: 'note' }, `+${shards} shards to make a cosmetic of your choice`) : null,
       code ? h('div', { class: 'code-row' }, h('small', null, 'Challenge a friend:'), h('code', { class: 'code' }, code), copy) : null,
       h('div', { class: 'row-buttons', style: 'margin-top:14px' },
         campaign
@@ -645,13 +605,11 @@ export class App {
           : h('button', { class: 'btn', onclick: () => this.modes() }, 'Modes'),
         campaign && won && r.def.level && r.def.level < MAIN.count ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
         endless ? h('button', { class: 'btn primary', onclick: () => this.prepare('Drawing a new map…', () => this.play(endlessLevel(Number(r.def.id.split(':')[1]), newSeed()), [], 'endless')) }, icon('infinity'), 'New map') : null,
-        h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay, onQuit: () => this.results(r), onEnd: () => this.results(r) }) }, icon('film'), 'Watch replay'),
+        h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay, onQuit: showCard, onEnd: showCard }) }, icon('film'), 'Watch replay'),
         h('button', { class: `btn${won || endless ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode, { quickStart: true }) }, icon('reboot'), endless ? 'Same map' : won ? 'Replay' : 'Retry'),
       ),
     );
-    this.endGame();
-    this.startAttract();
-    this.show(h('div', { class: 'screen' }, card));
+    showCard();
   }
 }
 

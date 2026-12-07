@@ -4,6 +4,7 @@
  * expandable component help panel, and the "seen" bookkeeping used for the
  * gentle first-encounter pulse. Nothing here opens by itself.
  */
+import { modifier } from '@entropy/engine';
 import { findTerms, glossaryTerm, mechanicHelp, reasonHelp, type ResolvedHelp, type TermHelp } from '@entropy/content';
 import { h, icon } from './dom.ts';
 
@@ -185,11 +186,16 @@ export function reasonMark(): { el: HTMLButtonElement; set(reason: number | null
   };
 }
 
-/** Mechanic explanation popover for modifier chips and cards; null when nothing is written. */
-export function mechanicMark(key: string, name: string, requires: readonly string[] | undefined, mechanics: readonly string[] | undefined): HTMLButtonElement | null {
-  const ids = (requires ?? []).filter((r) => !mechanics || mechanics.includes(r));
-  if (!ids.length || !mechanicBody(ids)) return null;
-  return helpMark(key, `About ${name}`, () => mechanicBody(ids));
+/** Explain the rules on touch screens, including modifiers without a prerequisite. */
+export function modifierMark(id: string, mechanics: readonly string[] | undefined): HTMLButtonElement {
+  const m = modifier(id);
+  const relevant = (m.requires ?? []).filter((r) => !mechanics || mechanics.includes(r));
+  return helpMark(`mod:${id}`, `About ${m.name}`, () => h('div', { class: 'hp-body' },
+    h('b', { class: 'hp-title' }, m.name), h('p', null, m.desc),
+    mechanicBody(relevant),
+    m.ranked ? h('p', null, `Score multiplier ×${m.mult}.`) : h('p', null, 'Practice runs can earn one star.'),
+    m.incompatible?.length ? h('p', null, `Incompatible with ${m.incompatible.map((other) => modifier(other).name).join(', ')}.`) : null,
+  ));
 }
 
 /** A button-wrapped term plus text. Text with glossary terms becomes mixed text and term buttons. */

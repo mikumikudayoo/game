@@ -30,7 +30,7 @@ export function replaysScreen(back: () => void, watch: (r: SavedReplay) => void)
       const row = h('div', { class: 'replay panel' },
         h('div', { class: 'replay-main' },
           h('b', null, r.title),
-          h('small', null, `${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${r.status === 'won' ? 'survived' : 'lost'} · ${r.score.toLocaleString()} pts${data?.ticks ? ` · ${Math.round(data.ticks / 20 / 6) / 10} min` : ''}`),
+          h('small', null, `${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${r.status === 'won' ? 'survived' : r.status === 'lost' ? 'lost' : 'partial'} · ${r.score.toLocaleString()} pts${data?.ticks ? ` · ${Math.round(data.ticks / 20 / 6) / 10} min` : ''}`),
           mods.length ? h('small', { class: 'mods' }, mods.join(', ')) : null,
         ),
         h('button', { class: 'btn', onclick: () => { audio.click(); watch(r); } }, icon('film'), 'Watch'),

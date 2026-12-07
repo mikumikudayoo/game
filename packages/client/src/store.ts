@@ -67,6 +67,8 @@ export function exportSave(): string {
 export function importSave(text: string): boolean {
   try {
     const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    if (!parsed.progress || typeof parsed.progress !== 'object' || Array.isArray(parsed.progress)) return false;
     replaceSave(loadSave(parsed));
     return true;
   } catch {

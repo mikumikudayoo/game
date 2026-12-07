@@ -25,6 +25,7 @@ export class Audio {
   private last = new Map<string, number>();
   private vol: Volumes = { master: 0.8, sfx: 0.8, alerts: 0.7, ambience: 0.35, ui: 0.5 };
   private muted = false;
+  soundPack = 'radio';
 
   /** Must be called from a user gesture (browser autoplay rules). */
   unlock(): void {
@@ -84,7 +85,9 @@ export class Audio {
     const t = ctx.currentTime + delay;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.type = type;
+    const glass = this.soundPack === 'glass' && bus === 'sfx';
+    o.type = glass ? 'sine' : type;
+    if (glass) { f0 *= 1.5; f1 *= 1.5; dur *= 1.35; }
     o.frequency.setValueAtTime(f0, t);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     g.gain.setValueAtTime(0.0001, t);

@@ -1,0 +1,118 @@
+/** Touch UI, rewards and replay regression. Serve a production build via bun run preview first. */
+import { strict as assert } from 'node:assert';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { defaultSave } from '@entropy/protocol';
+import { SHARDS_PER_STAR } from '@entropy/content';
+
+const base = process.env.ENTROPY_URL ?? 'http://127.0.0.1:4173';
+const out = process.env.ENTROPY_SCREENSHOTS ?? join(tmpdir(), 'entropy-mobile-ui');
+mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+const errors: string[] = [];
+page.on('pageerror', (e: Error) => errors.push(e.message));
+const screenshot = (name: string) => page.screenshot({ path: join(out, name + '.png') });
+const button = (name: string | RegExp) => page.getByRole('button', { name }).first();
+
+async function begin() {
+  await button(/^Campaign/).tap();
+  await button(/^Level 1,/).tap();
+  await page.locator('.level-card .play').tap();
+  await page.locator('.banner').waitFor();
+  // Read the real board while the briefing holds the simulation at tick zero.
+  const pixels = await page.locator('#board').evaluate((element: Element) => {
+    const board = element as HTMLCanvasElement;
+    const bytes = board.getContext('2d')!.getImageData(0, 0, board.width, board.height).data;
+    let hash = 2166136261;
+    for (const b of bytes) hash = Math.imul(hash ^ b, 16777619);
+    return hash >>> 0;
+  });
+  await button(/Start shift/).tap();
+  await page.locator('.banner').waitFor({ state: 'hidden' });
+  return pixels;
+}
+
+async function saved() {
+  return page.evaluate(() => {
+    const {progress, stats, capsules, replays} = JSON.parse(localStorage.getItem('entropy.save')!);
+    return { progress, stats, capsules, replayCount: replays.length };
+  });
+}
+
+async function repair() {
+  const fault = page.locator('.feed li.root button').first();
+  await fault.waitFor({timeout: 60000});
+  await fault.tap();
+  const fix = page.getByRole('menuitem', { name: 'Repair', exact: true });
+  await fix.tap();
+  await page.locator('.feed li.empty').waitFor({timeout: 60000});
+}
+
+try {
+  // An existing wallet nearing its next unlock exercises migration and spending. The
+  // campaign itself starts empty; both repairs and the score come from playing the shift.
+  const profile = defaultSave();
+  profile.capsules.shards = 25;
+  profile.settings.reducedMotion = true;
+  await page.addInitScript((data: ReturnType<typeof defaultSave>) => {
+    if (!localStorage.getItem('entropy.save')) localStorage.setItem('entropy.save', JSON.stringify(data));
+  }, profile);
+  await page.goto(base);
+  await page.locator('.title-screen').waitFor();
+  assert.ok((await button(/^Settings/).boundingBox())!.y < 390, 'Settings below the screen');
+  await screenshot('title-landscape');
+  const plain = await begin();
+  await button('Goals').tap();
+  await button(/About objective/).tap();
+  await page.locator('.help-pop').waitFor();
+  assert.match(await page.locator('.help-pop').innerText(), /shift/i);
+  await button('Goals').tap();
+  await button(/^Incidents/).tap();
+  await repair();
+  const about = page.locator('.inspector .help-toggle');
+  await about.tap();
+  await page.locator('.hp-section').first().waitFor();
+  await screenshot('component-help');
+  await about.tap();
+  await page.getByRole('button', { name: 'Close inspector' }).tap();
+  await button('Double speed').tap();
+  await repair();
+  await page.getByRole('dialog', { name: 'SHIFT SURVIVED' }).waitFor({timeout: 65000});
+  await screenshot('shift-result');
+  const progress = await saved();
+  assert.equal(progress.stats.played, 1);
+  const earnedStars = progress.progress['main:0001'].stars;
+  assert.ok(earnedStars > 0);
+  assert.equal(progress.capsules.shards, profile.capsules.shards + earnedStars * SHARDS_PER_STAR);
+  await button('Watch replay').tap();
+  await button('Menu').tap();
+  await button('Leave level').tap();
+  await page.getByRole('dialog', { name: 'SHIFT SURVIVED' }).waitFor();
+  assert.deepEqual(await saved(), progress, 'watching a replay must preserve progression');
+  await page.reload();
+  await button(/^Locker/).tap();
+  await page.locator('.achievements summary').tap();
+  assert.match(await page.locator('.achievements .earned').first().innerText(), /First responder/);
+  const chassis = page.locator('.locker-row .item').filter({hasText:'Brushed metal'});
+  await chassis.getByRole('button', { name: /Make/ }).tap();
+  await chassis.getByRole('button', { name: 'Equip' }).tap();
+  await page.reload();
+  const equipped = await saved();
+  assert.equal(equipped.capsules.equipped.chassis, 'chassis-brushed');
+  assert.equal(equipped.capsules.shards, progress.capsules.shards - 25);
+  const brushed = await begin();
+  assert.notEqual(brushed, plain, 'a new finish must change the board pixels');
+  await button('Pause').tap();
+  await screenshot('equipped-board');
+  assert.deepEqual(errors, []);
+  console.log('PASS mobile touch, two repairs, objectives, help, win, replay return, achievements, craft, equip and reload');
+  console.log('Screenshots:', out);
+} catch (error) {
+  await screenshot('failed');
+  throw error;
+} finally {
+  await browser.close();
+}

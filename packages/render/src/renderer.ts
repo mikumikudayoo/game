@@ -72,10 +72,11 @@ export interface Look {
   backdrop: string;
   backdropTint: string;
   particle: string;
+  chassis: string;
 }
 
 export function defaultLook(): Look {
-  return { crewColor: '#ffffff', crewShape: 'diamond', backdrop: 'dots', backdropTint: '', particle: 'square' };
+  return { crewColor: '#ffffff', crewShape: 'diamond', backdrop: 'dots', backdropTint: '', particle: 'square', chassis: 'plain' };
 }
 
 export function defaultView(): ViewState {
@@ -558,6 +559,24 @@ export class Renderer {
       ctx.strokeStyle = color;
       ctx.lineWidth = (sel ? 3 : 2) / Math.sqrt(z);
       ctx.stroke();
+      if (view.look.chassis !== 'plain' && level !== 'overview') {
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = rgba(color, 0.45);
+        ctx.lineWidth = 1 / z;
+        ctx.beginPath();
+        for (const fraction of [-0.65, 0, 0.65]) {
+          const y = r * fraction;
+          ctx.moveTo(-r, y + r * 0.2);
+          if (view.look.chassis === 'etch') {
+            ctx.lineTo(-r * 0.35, y + r * 0.2);
+            ctx.lineTo(-r * 0.1, y - r * 0.18);
+          }
+          ctx.lineTo(r, y - r * 0.18);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       if (level !== 'overview') {
         ctx.lineWidth = 1.3 / Math.sqrt(z);
         ctx.strokeStyle = rgba(color, 0.8);
@@ -1120,11 +1139,15 @@ export class Renderer {
   }
 
   /** Effects hooks the client calls from simulation events. */
-  onEvent(sim: Sim, type: string, ref: Ref | undefined): void {
+  onEvent(sim: Sim, type: string, ref: Ref | undefined, repairEffect = 'ring'): void {
     if (ref === undefined || ref === NONE) return;
     const p = sim.refPos(ref);
     const pal = this.pal;
-    if (type === 'repaired' || type === 'resolved') this.fx.ring(p.x, p.y, pal.ok, 50);
+    if (type === 'repaired' || type === 'resolved') {
+      this.fx.ring(p.x, p.y, pal.ok, 50);
+      if (repairEffect === 'echo') this.fx.ring(p.x, p.y, pal.ok, 92, 1);
+      if (repairEffect === 'burst') this.fx.spark(p.x, p.y, pal.ok, 18);
+    }
     else if (type === 'trip' || type === 'incident') {
       this.fx.ring(p.x, p.y, pal.fail, 70);
       this.fx.spark(p.x, p.y, pal.fail, 10);

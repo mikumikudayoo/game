@@ -17,7 +17,7 @@
 import { Rng } from '@entropy/engine';
 
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
-export type Slot = 'crew' | 'backdrop' | 'particle' | 'badge';
+export type Slot = 'crew' | 'backdrop' | 'particle' | 'badge' | 'chassis' | 'repair' | 'sound';
 
 export interface Cosmetic {
   id: string;
@@ -41,10 +41,13 @@ export const PITY_LIMIT = 10;
 /** Shards paid when a roll lands in a rarity you already own completely. */
 export const DUPLICATE_SHARDS: Record<Rarity, number> = { common: 5, rare: 15, epic: 40, legendary: 100 };
 
+/** Earned with each new star, independently of capsule contents. */
+export const SHARDS_PER_STAR = 10;
+
 /** Shards to make a specific item. */
 export const CRAFT_COST: Record<Rarity, number> = { common: 25, rare: 70, epic: 180, legendary: 450 };
 
-export const SLOT_NAMES: Record<Slot, string> = { crew: 'Crew marker', backdrop: 'Backdrop', particle: 'Flow particles', badge: 'Callsign badge' };
+export const SLOT_NAMES: Record<Slot, string> = { crew: 'Crew marker', backdrop: 'Backdrop', particle: 'Flow particles', badge: 'Callsign badge', chassis: 'Infrastructure finish', repair: 'Repair animation', sound: 'Sound pack' };
 
 // Crew colours stay clear of the status colours (green, amber, red) so a
 // crew never reads as a health signal.
@@ -80,6 +83,15 @@ export const COSMETICS: Cosmetic[] = [
   { id: 'badge-blackstart', name: 'Black Start', slot: 'badge', rarity: 'rare', look: { text: 'BLACK START' } },
   { id: 'badge-fivenines', name: 'Five Nines', slot: 'badge', rarity: 'epic', look: { text: '99.999' } },
   { id: 'badge-entropy', name: 'Entropy Survivor', slot: 'badge', rarity: 'legendary', look: { text: 'ENTROPY SURVIVOR' } },
+  { id: 'chassis-standard', name: 'Field enamel', slot: 'chassis', rarity: 'common', starter: true, look: { finish: 'plain' } },
+  { id: 'chassis-brushed', name: 'Brushed metal', slot: 'chassis', rarity: 'common', look: { finish: 'brushed' } },
+  { id: 'chassis-trace', name: 'Circuit etch', slot: 'chassis', rarity: 'rare', look: { finish: 'etch' } },
+  { id: 'repair-pulse', name: 'Pulse', slot: 'repair', rarity: 'common', starter: true, look: { effect: 'ring' } },
+  { id: 'repair-echo', name: 'Echo', slot: 'repair', rarity: 'common', look: { effect: 'echo' } },
+  { id: 'repair-burst', name: 'Starburst', slot: 'repair', rarity: 'epic', look: { effect: 'burst' } },
+  { id: 'sound-standard', name: 'Operator radio', slot: 'sound', rarity: 'common', starter: true, look: { voice: 'radio' } },
+  { id: 'sound-glass', name: 'Glass keys', slot: 'sound', rarity: 'rare', look: { voice: 'glass' } },
+
 ];
 
 const BY_ID = new Map(COSMETICS.map((c) => [c.id, c]));
@@ -187,6 +199,9 @@ export interface LookChoice {
   backdrop: string;
   backdropTint: string;
   particle: string;
+  chassis: string;
+  repair: string;
+  sound: string;
   badge: string;
 }
 
@@ -199,6 +214,9 @@ export function lookOf(w: CapsuleWallet): LookChoice {
     backdrop: bg.pattern!,
     backdropTint: bg.tint!,
     particle: equipped(w, 'particle').look.style!,
+    chassis: equipped(w, 'chassis').look.finish!,
+    repair: equipped(w, 'repair').look.effect!,
+    sound: equipped(w, 'sound').look.voice!,
     badge: equipped(w, 'badge').look.text ?? '',
   };
 }

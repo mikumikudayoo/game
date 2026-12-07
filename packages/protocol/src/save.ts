@@ -258,6 +258,7 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
         cur.stars = Math.max(cur.stars, r.stars);
         cur.wins = Math.max(cur.wins, r.wins);
         cur.plays = Math.max(cur.plays, r.plays);
+        if (r.bestTime !== undefined) cur.bestTime = Math.max(cur.bestTime ?? 0, r.bestTime);
         for (const [k, v] of Object.entries(r.byMods)) cur.byMods[k] = Math.max(cur.byMods[k] ?? 0, v);
       }
     }

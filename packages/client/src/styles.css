@@ -193,7 +193,9 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
   flex-direction: column;
   overflow: hidden;
 }
-.feed header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; font-size: 0.78em; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.feed header { display: block; }
+.feed header button { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; font-size: 0.78em; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.feed header button { font: inherit; font-size: 0.78em; text-transform: uppercase; color: var(--dim); }
 .feed header .count { font-family: var(--mono); color: var(--text); }
 .feed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto; touch-action: pan-y; }
 .feed li { margin: 0 0 4px; }
@@ -233,12 +235,24 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
   max-width: min(420px, 50vw);
   font-size: 0.85em;
 }
-.objectives div { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.goal-list > div { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .objectives .mark { width: 14px; text-align: center; font-weight: 800; }
 .objectives .done .mark { color: var(--ok); }
 .objectives .failed .mark { color: var(--fail); }
 .objectives .failed { color: var(--dim); text-decoration: line-through; }
 .objectives .prog { margin-left: auto; font-family: var(--mono); color: var(--dim); }
+
+.goal-toggle { display: none; align-items: center; gap: 8px; padding: 0 12px; min-height: 40px; color: var(--text); }
+.goal-toggle svg { width: 17px; height: 17px; color: var(--accent); }
+.clock-row, .callsign, .milestone { display: flex; align-items: center; gap: 6px; }
+.hud-badge, .callsign span { color: var(--accent); font: 600 9px var(--mono); letter-spacing: .04em; }
+.callsign, .milestone { justify-content: center; }
+.milestone { margin-top: 8px; color: var(--ok); }
+.milestone svg { width: 16px; height: 16px; }
+.achievements { max-width: 1100px; margin: 0 auto 12px; padding: 10px 14px; }
+.achievements summary { cursor: pointer; }
+.achievements div { display: flex; align-items: baseline; gap: 8px; margin: 9px 0; color: var(--dim); }
+.achievements .earned span { color: var(--ok); }
 
 /* inspector */
 .inspector {
@@ -518,7 +532,12 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 @media (max-width: 560px) {
   .inspector { left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); width: auto; top: auto; bottom: calc(8px + var(--sab)); max-height: 46vh; }
   .feed { width: 46vw; max-height: 32vh; }
-  .objectives { display: none; }
+  .objectives { padding: 0; max-width: min(340px, 62vw); }
+  .goal-toggle { display: flex; }
+  .objectives:not(.expanded) .goal-list { display: none; }
+  .objectives.expanded .goal-list { padding: 0 10px 8px; max-height: 35vh; overflow-y: auto; }
+  .feed.collapsed { width: auto; }
+  .feed.collapsed .feed-toggle { gap: 12px; }
   .manual { grid-template-columns: 1fr; }
   .manual nav { position: static; flex-direction: row; flex-wrap: wrap; }
   .trust { min-width: 90px; }
@@ -527,7 +546,12 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
   .hud-block { min-height: 44px; }
   .feed { top: calc(58px + var(--sat)); max-height: calc(100% - 70px - var(--sat)); }
   .inspector { top: calc(58px + var(--sat)); max-height: calc(100% - 66px - var(--sat)); }
-  .objectives { display: none; }
+  .objectives { padding: 0; max-width: min(340px, 62vw); }
+  .goal-toggle { display: flex; }
+  .objectives:not(.expanded) .goal-list { display: none; }
+  .objectives.expanded .goal-list { padding: 0 10px 8px; max-height: 35vh; overflow-y: auto; }
+  .feed.collapsed { width: auto; }
+  .feed.collapsed .feed-toggle { gap: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -837,3 +861,15 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .link-out { width: 100%; box-sizing: border-box; min-height: 40px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 10px; font: 12px monospace; }
 .race-list { margin-top: 10px; text-align: left; }
 .mp-panel { padding: 14px 16px; }
+
+@media (min-width: 590px) and (max-height: 480px) and (orientation: landscape) {
+  .toasts { top: auto; bottom: calc(8px + var(--sab)); max-width: 54vw; }
+  .toasts .toast { padding: 5px 9px; font-size: .8em; }
+  .toasts .toast:nth-last-child(n + 3) { display: none; }
+  .title-screen { grid-template-columns: minmax(0, 1fr) minmax(280px, .95fr); gap: 16px; }
+  .title-screen > div:first-child { padding: 10px; }
+  .title-screen .logo { font-size: clamp(38px, 6.8vw, 64px); }
+  .title-screen .tagline { font-size: clamp(13px, 1.85vw, 18px); }
+  .title-screen .menu { gap: 4px; padding: 8px; }
+  .title-screen .menu .btn { min-height: 43px; }
+}

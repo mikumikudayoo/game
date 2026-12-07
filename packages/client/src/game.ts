@@ -12,7 +12,7 @@
  */
 import {
   type Action, checkModifiers, computeScore, createGame, LINK_BASE, NONE, type Ref, type ReplayData, type ScenarioDef,
-  type ScoreBreakdown, fmtT, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus, modifier,
+  type ScoreBreakdown, fmtT, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus, modifier, stateHash,
 } from '@entropy/engine';
 import { lookOf } from '@entropy/content';
 import { Renderer, defaultView, type ViewState } from '@entropy/render';
@@ -23,7 +23,7 @@ import { Tutorial } from './tutorial.ts';
 import { Nudger, nudgeDelay } from './nudge.ts';
 import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
-import { closePopover, mechanicMark, termText } from './ui/help.ts';
+import { closePopover, modifierMark, termText } from './ui/help.ts';
 import { Radial } from './ui/radial.ts';
 import { actionsFor, crewTaskFor, type UiAction } from './ui/actions.ts';
 import { h, icon } from './ui/dom.ts';
@@ -45,6 +45,7 @@ export interface GameResult {
   ranked: boolean;
   /** how many times the player rewound this run (no effect on score) */
   rewinds?: number;
+  rootFixes?: number;
 }
 
 export interface GameConfig {
@@ -98,6 +99,8 @@ export class GameScreen {
   private frames = 0;
   private fpsT = 0;
   private watchIdx = 0;
+  private watchSeconds = 0;
+  private repairEffect = 'ring';
   private rewindBuf: RewindBuffer | null = null;
   /** the defeat bar, while a lost run is waiting for the player's choice */
   private defeat: { bar: HTMLElement; reason: string } | null = null;
@@ -107,9 +110,9 @@ export class GameScreen {
     this.multiplier = chk.mult;
     this.modSpeed = chk.speed;
     this.ranked = chk.ranked && cfg.mode !== 'sandbox';
-    this.sim = cfg.sim ?? createGame(cfg.def, cfg.mods);
+    this.sim = cfg.sim ?? createGame(cfg.def, cfg.mods, {}, cfg.watch?.players ?? 1);
     if (rewindAllowed(cfg.def, cfg.mods, cfg.mode, { watch: !!cfg.watch, remote: !!cfg.driver || !!cfg.sim, sandbox: this.sim.params.sandbox })) this.rewindBuf = new RewindBuffer(this.sim);
-    const iron = cfg.mods.includes('iron');
+    const iron = !cfg.watch && cfg.mods.includes('iron');
     this.driver = cfg.driver ? cfg.driver(this.sim) : new LocalDriver(this.sim, { iron });
     this.renderer = new Renderer(canvas);
     const settings = save().settings;
@@ -128,7 +131,7 @@ export class GameScreen {
         this.hud.setCoach(null);
         this.view.spotlight = NONE;
       },
-    }, { canPause: this.driver.canPause && !cfg.watch, canSpeed: this.driver.canSpeed });
+    }, { canPause: this.driver.canPause, canSpeed: this.driver.canSpeed, hintsHidden: () => this.view.hints === 'none', badge: lookOf(save().capsules).badge });
     this.inspector = new Inspector(this.sim, {
       close: () => this.select(NONE),
       goto: (r) => this.focus(r, true),
@@ -227,7 +230,9 @@ export class GameScreen {
     this.view.colorblind = st.colorblind;
     this.view.textScale = st.textScale;
     const look = lookOf(save().capsules);
-    this.view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle };
+    audio.soundPack = look.sound;
+    this.repairEffect = look.repair;
+    this.view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle, chassis: look.chassis };
     const forced = this.sim.params.hintOverride;
     const base = st.hints === 'auto' ? this.sim.def.hints : st.hints;
     this.view.hints = forced === 2 ? 'none' : forced === 1 ? 'partial' : base;
@@ -268,7 +273,7 @@ export class GameScreen {
         h('ul', { class: 'obj' }, ...(this.sim.objectives.length
           ? this.sim.objectives.map((o) => h('li', null, ...termText(o.label, def.mechanics)))
           : [h('li', null, this.sim.params.sandbox ? 'Select anything to fix it or to break it on purpose' : 'Keep public trust above zero for as long as you can')])),
-        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.flatMap((m) => [h('span', { class: 'chip hot', title: modifier(m).desc }, modifier(m).name), mechanicMark(`mod:${m}`, modifier(m).name, modifier(m).requires, def.mechanics)]), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
+        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.flatMap((m) => [h('span', { class: 'chip hot', title: modifier(m).desc }, modifier(m).name), modifierMark(m, def.mechanics)]), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
         ...chk.warnings.map((w) => h('p', { class: 'note' }, w)),
         h('div', { class: 'row-buttons' },
           h('button', { class: 'btn', onclick: () => this.cfg.onQuit() }, icon('back'), 'Back'),
@@ -320,6 +325,19 @@ export class GameScreen {
       this.radial.nudge(this.nudger.pulse && !this.view.reducedMotion ? 'pulse' : this.nudger.pulse ? 'mark' : null);
     }
     this.renderer.draw(sim, this.view, t / 1000, dt);
+    const watched = this.cfg.watch;
+    if (watched && (sim.tick >= watched.ticks || sim.status !== 'running')) {
+      this.ended = true;
+      audio.ambience(0, false);
+      const matches = sim.tick === watched.ticks && stateHash(sim) === watched.finalHash;
+      const status = sim.status === 'won' ? 'Shift survived' : sim.status === 'lost' ? 'Shift lost' : 'Recording stopped';
+      this.root.append(h('div', { class: 'banner' }, h('div', { class: 'card panel', role: 'dialog', 'aria-label': 'End of replay' },
+        h('h1', null, status),
+        h('p', null, matches ? `Replay verified · ${fmtT(sim.time)}` : 'Playback differs from the saved result.'),
+        h('button', { class: 'btn primary', onclick: () => this.cfg.onQuit() }, icon('back'), 'Back'),
+      )));
+      return;
+    }
     // radial follows the selection on screen
     const sel = this.view.selected;
     if (sel !== NONE && !this.cfg.watch) {
@@ -333,7 +351,7 @@ export class GameScreen {
     this.uiTimer += dt;
     if (this.uiTimer > 0.125) {
       this.uiTimer = 0;
-      this.hud.update(this.driver.status() ?? undefined);
+      this.hud.update(this.cfg.watch ? `Replay · ${fmtT(sim.time)}` : this.driver.status() ?? undefined);
       this.inspector.update();
       const stress = Math.min(1, (1 - sim.avgHappy) * 2 + sim.incidents.size * 0.03 + (sim.trust < 40 ? 0.3 : 0));
       audio.ambience(stress, this.speed > 0 && !this.intro && sim.status === 'running');
@@ -352,7 +370,9 @@ export class GameScreen {
   private advanceReplay(dt: number): void {
     const r = this.cfg.watch!;
     const sim = this.sim;
-    const steps = Math.round(dt * sim.params.tickRate * this.speed * this.modSpeed + 0.5);
+    this.watchSeconds += dt * this.speed * this.modSpeed;
+    const steps = Math.floor(this.watchSeconds / sim.dt);
+    this.watchSeconds -= steps * sim.dt;
     for (let k = 0; k < steps && sim.tick < r.ticks && sim.status === 'running'; k++) {
       while (this.watchIdx < r.actions.length && r.actions[this.watchIdx]!.tick === sim.tick) {
         sim.pending.push({ tick: sim.tick, action: r.actions[this.watchIdx]!.action });
@@ -366,7 +386,7 @@ export class GameScreen {
     const sim = this.sim;
     const st = save().settings;
     const mine = e.player === undefined || e.player === this.driver.player;
-    this.renderer.onEvent(sim, e.type, e.ref);
+    this.renderer.onEvent(sim, e.type, e.ref, this.repairEffect);
     switch (e.type) {
       case 'incident':
         this.tutorial?.note('incident');
@@ -420,6 +440,7 @@ export class GameScreen {
         break;
       case 'won':
       case 'lost':
+        if (this.cfg.watch) break;
         if (e.type === 'lost' && this.rewindBuf?.size) this.showDefeat(e.text ?? '');
         else this.finish(e.type, e.text ?? '');
         break;
@@ -475,7 +496,7 @@ export class GameScreen {
     // let the last frame breathe before the results screen
     setTimeout(() => {
       if (!this.root.isConnected) return;
-      this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked, rewinds: this.rewindBuf?.count });
+      this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked, rootFixes: sim.score.rootActions, rewinds: this.rewindBuf?.count });
     }, this.view.reducedMotion ? 200 : 1400);
     this.ended = true;
     // keep rendering the final state behind the results
@@ -634,6 +655,7 @@ export class GameScreen {
   }
 
   private issue(action: Action, target: Ref): void {
+    if (this.cfg.watch) return;
     const err = this.driver.issue(action);
     if (err) {
       audio.reject();

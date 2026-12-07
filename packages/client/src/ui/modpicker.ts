@@ -6,7 +6,7 @@
 import { checkModifiers, MODIFIERS, MODIFIER_PRESETS, type ModCategory, modifier } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import { clear, h, icon } from './dom.ts';
-import { closePopover, mechanicMark } from './help.ts';
+import { closePopover, modifierMark } from './help.ts';
 
 const CATEGORY: Record<ModCategory, string> = {
   tempo: 'Tempo',
@@ -86,8 +86,8 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
           idle ? h('span', { class: 'mod-why' }, 'No effect on this level') : null,
           locked.has(m.id) ? h('span', { class: 'mod-why' }, 'Part of this shift') : null,
         );
-        const q = mechanicMark(`mod:${m.id}`, m.name, m.requires, opts.mechanics);
-        row.append(q ? h('div', { class: 'mod-cell' }, b, q) : b);
+        const q = modifierMark(m.id, opts.mechanics);
+        row.append(h('div', { class: 'mod-cell' }, b, q));
       }
       list.append(h('section', null, h('h3', null, CATEGORY[cat]), row));
     }
