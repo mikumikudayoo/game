@@ -3,7 +3,9 @@
  * incident feed, objectives, toasts and the tutorial coach.
  */
 import { CrewMode, type Incident, NONE, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
+import { glossaryTerm, objectiveHelp } from '@entropy/content';
 import { h, clear, icon } from './dom.ts';
+import { helpMark, rebindPopover, termText } from './help.ts';
 
 export interface HudCallbacks {
   menu(): void;
@@ -17,7 +19,8 @@ export class Hud {
   private title = h('div', { class: 'name' });
   private clock = h('div', { class: 'clock' });
   private speedBtns: HTMLButtonElement[] = [];
-  private trustBox = h('div', { class: 'trust panel', role: 'meter', 'aria-label': 'Public trust', 'aria-valuemin': '0', 'aria-valuemax': '100' });
+  private trustBox = h('div', { class: 'trust panel' });
+  private trustMeter = h('div', { class: 'trust-meter', role: 'meter', 'aria-label': 'Public trust', 'aria-valuemin': '0', 'aria-valuemax': '100' });
   private trustVal = h('b');
   private trustBar = h('i');
   private svcVal = h('b');
@@ -51,10 +54,15 @@ export class Hud {
       h('div', { class: 'hud-title' }, this.title, this.clock),
       speedBox,
     );
-    this.trustBox.append(
+    this.trustMeter.append(
       h('div', { class: 'row' }, h('span', null, 'Public trust ', this.trustVal), h('span', null, 'Service ', this.svcVal)),
       h('div', { class: 'bar' }, this.trustBar),
     );
+    this.trustBox.append(this.trustMeter, helpMark('trust', 'About public trust', () => {
+      const t = glossaryTerm('public trust');
+      const text = t?.short ?? 'Public trust drops while districts and key services are down, and rises when they recover. At zero the shift is lost.';
+      return h('div', { class: 'hp-body' }, h('p', null, text), t?.more ? h('p', null, t.more) : null);
+    }));
     const right = h('div', { class: 'panel res' },
       h('div', { class: 'item', title: 'Budget' }, h('small', null, 'Budget'), this.budget),
       h('div', { class: 'item', title: 'Crews (filled = busy)' }, h('small', null, 'Crews'), this.crews),
@@ -92,7 +100,7 @@ export class Hud {
     this.trustBar.style.width = `${Math.max(0, Math.min(100, sim.trust))}%`;
     this.trustBox.classList.toggle('low', sim.trust < 50 && sim.trust >= 25);
     this.trustBox.classList.toggle('critical', sim.trust < 25);
-    this.trustBox.setAttribute('aria-valuenow', String(tr));
+    this.trustMeter.setAttribute('aria-valuenow', String(tr));
     this.svcVal.textContent = `${Math.round(sim.avgHappy * 100)}%`;
     this.budget.textContent = `◇ ${Math.round(sim.budget)}`;
     // crews
@@ -162,11 +170,13 @@ export class Hud {
       this.objectives.append(
         h('div', { class: o.done ? 'done' : o.failed ? 'failed' : '' },
           h('span', { class: 'mark' }, o.done ? '✓' : o.failed ? '✕' : '◇'),
-          h('span', null, o.label),
+          h('span', null, ...termText(o.label, sim.def.mechanics)),
+          objectiveHelp(o.def.kind) ? helpMark(`obj:${o.def.kind}`, `About objective: ${o.label}`, objectiveHelp(o.def.kind)!) : null,
           h('span', { class: 'prog' }, o.def.kind === 'uptime' || o.def.kind === 'protect' ? `${Math.round(o.progress * 100)}%` : o.done ? 'done' : ''),
         ),
       );
     }
+    rebindPopover(this.objectives);
   }
 
   toast(text: string, kind: '' | 'warn' | 'fail' | 'ok' | 'combo' = '', ms = 3200): void {
