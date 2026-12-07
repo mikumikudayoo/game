@@ -33,7 +33,7 @@ bun run build
 bun packages/tools/src/record-gameplay.ts --out /tmp/entropy-recordings --jobs 2
 ```
 
-The script serves the production build on a free loopback port. It captures real-time 844×390 Chromium video at the game's normal speed. Each finished shift produces a WebM, map/action/result PNGs, replay JSON and outcome JSON. The recorder checks the action log in a second simulation and checks that the browser never opened a multiplayer socket or wrote campaign progression. It keeps genuine losses.
+The script serves the production build on a free loopback port. It captures real-time 844×390 Chromium video at the game's normal speed. Each finished shift produces a WebM, map/action/result PNGs, incident and recovery PNGs when those events occur, replay JSON and outcome JSON. The recorder checks the action log in a second simulation and checks that the browser never opened a multiplayer socket or wrote campaign progression. It keeps genuine losses.
 
 Use `--levels 1,1000-extreme` to select cases, or `--dist PATH` for a separate production build. The standard set includes levels 1, 100, 250, 500, 750, 950, 1000 and the finale with Budget Cuts, Bureaucracy, Domino Effect, Entropy Incarnate, Obsolete Hardware and Rush Hour. Keep videos outside the source checkout. For a system Chromium set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable path. Playwright's ffmpeg installation is still required.
 

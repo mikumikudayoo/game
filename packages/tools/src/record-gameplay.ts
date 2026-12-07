@@ -1,5 +1,5 @@
 /** Record finished campaign shifts from the production web client. See docs/SPECTATOR.md. */
-import { mkdir, rename, writeFile, stat } from 'node:fs/promises';
+import { mkdir, writeFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import type { SpectatorOptions } from '../../client/src/spectator.ts';
@@ -40,7 +40,7 @@ const errors: string[] = [];
 
 async function record({ id, options }: typeof cases[number]): Promise<void> {
   const prefix = join(output, 'level-' + id);
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true, recordVideo: { dir: output, size: viewport } });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true });
   try {
     const page = await context.newPage();
     const failures: string[] = [];
@@ -48,12 +48,21 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
     page.on('websocket', () => failures.push('Spectator opened a multiplayer connection.'));
     await page.goto(`http://127.0.0.1:${server.port}/?dev=1&nosw`);
     await page.waitForFunction(() => !!window.__spectator);
-    await page.evaluate(async config => window.__spectator!.start(config), options);
+    await page.evaluate(async config => {
+      await window.__spectator!.start(config);
+      window.__spectator!.pause();
+    }, options);
+    const path = prefix + '.webm';
+    await page.screencast.start({ path, size: viewport });
+    await page.evaluate(() => window.__spectator!.resume());
     const initial = await page.evaluate(() => window.__spectator!.state());
     console.log(`Level ${id}: recording ${initial.duration}s shift at 1×`);
     const limit = Date.now() + (initial.duration * 2 + 90) * 1000;
     let scene = false;
     let action = false;
+    let previousIncidents = 0;
+    let recovery = false;
+    let incidentShotAt = 0;
     while (Date.now() < limit) {
       if (failures.length) throw new Error(failures.join('\n'));
       const observation = await page.evaluate(() => ({
@@ -68,6 +77,15 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
         await page.screenshot({ path: prefix + '-action.png' });
         action = true;
       }
+      if (observation.s.incidents > Math.max(0, incidentShotAt * 1.6)) {
+        await page.screenshot({ path: prefix + '-incident.png' });
+        incidentShotAt = observation.s.incidents;
+      }
+      if (!recovery && observation.s.actions && observation.s.incidents < previousIncidents) {
+        await page.screenshot({ path: prefix + '-recovery.png' });
+        recovery = true;
+      }
+      previousIncidents = observation.s.incidents;
       if (observation.s.phase === 'finished') break;
       await page.waitForTimeout(120);
     }
@@ -81,10 +99,7 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
     if (!verified.ok || verified.sim.status !== state.result.status) throw new Error('The command log failed independent replay verification. Rebuild the client with the current source.');
     await page.screenshot({ path: prefix + '-result.png' });
     await page.waitForTimeout(900);
-    const video = page.video()!;
-    await context.close();
-    const path = prefix + '.webm';
-    await rename(await video.path(), path);
+    await page.screencast.stop();
     const bytes = (await stat(path)).size;
     if (!bytes) throw new Error('Video file is empty.');
     await writeFile(prefix + '.replay.json', JSON.stringify(replay));
