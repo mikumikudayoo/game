@@ -66,9 +66,14 @@ export function newDraft(): MpDraft {
 const won = (n: number) => (save().progress[levelId(n)]?.wins ?? 0) > 0;
 
 /** Campaign levels the player has open and whose systems they have all met. */
+/**
+ * Campaign levels a room may use: the ones open to this player in the
+ * campaign. An open level never uses a system the campaign has not taught
+ * yet; the newest open level may be the one that teaches it, which is the
+ * point of playing it.
+ */
 export function offeredLevels(): number[] {
-  const open = [...unlockedLevels((id) => (save().progress[id]?.wins ?? 0) > 0)];
-  return open.filter((n) => unmetIntro(n, won) === null).sort((a, b) => b - a);
+  return [...unlockedLevels((id) => (save().progress[id]?.wins ?? 0) > 0)].sort((a, b) => b - a);
 }
 
 /** Chapters whose systems the player has met. */
@@ -169,8 +174,7 @@ function lobbyView(d: MpDeps): HTMLElement {
   const noBand = bands.length === 0 ? true : null;
   return h('div', { class: 'mp-grid' },
     h('section', { class: 'panel mp-panel' }, h('h2', null, 'Create a co-op room'),
-      h('p', { class: 'note' }, 'Everyone plays the same shift together. Only levels you have open and whose systems you have met are listed.'),
-      levels.length ? null : h('div', { class: 'note' }, 'Win a campaign level that introduces a new system to unlock rooms. Level 1 is the first.'),
+      h('p', { class: 'note' }, 'Everyone plays the same shift together. You can pick any level you have open in the campaign.'),
       h('div', { class: 'field' }, h('label', { for: 'mp-level' }, 'Level'), levelSel),
       h('div', { class: 'field' }, h('label', null, 'Modifiers'), modLine, h('button', { class: 'btn small', onclick: () => d.pickMods() }, 'Change')),
       h('div', { class: 'field' }, h('label', { for: 'mp-max' }, 'Players'), maxSel),
