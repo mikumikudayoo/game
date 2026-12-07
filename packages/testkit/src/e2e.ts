@@ -43,7 +43,7 @@ const server = Bun.serve({
 const url = `http://127.0.0.1:${server.port}/`;
 
 const shots = mkdtempSync(join(tmpdir(), 'entropy-e2e-'));
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 const page = await context.newPage();
 
@@ -128,6 +128,27 @@ try {
     const daily = page.locator('.mode-card', { hasText: 'Today' }).first();
     const label = await daily.locator('.btn.primary').innerText();
     if (!/Not open yet/.test(label)) throw new Error(`daily button reads "${label.trim()}"`);
+  });
+
+  await step('installed web assets load and a fresh level runs offline', async () => {
+    await page.goto(url);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const manifest = await (await page.request.get(url + 'manifest.webmanifest')).json();
+    if (!manifest.icons.some((icon: { sizes: string }) => icon.sizes === '512x512')) throw new Error('missing install icon');
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await page.getByRole('button', { name: /Campaign/ }).first().click();
+      await page.locator('.level-card .btn.primary.play').click();
+      await page.getByRole('button', { name: /Start shift/ }).click();
+      await page.waitForSelector('.feed li:not(.empty) button', { timeout: 120000 });
+      await page.locator('.feed li:not(.empty) button').first().click();
+      await page.getByRole('button', { name: 'Repair', exact: true }).click();
+      await page.locator('.feed li.empty').waitFor({ timeout: 120000 });
+    } finally {
+      await context.setOffline(false);
+    }
   });
 
   await step('manual opens', async () => {

@@ -1,6 +1,6 @@
 # Developing ENTROPY
 
-Requires Bun. Install once with `bun install`.
+Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 
 ## Commands
 
@@ -31,7 +31,7 @@ The Android scripts and `bun run server` are defined in `package.json` but were 
 
 ### End-to-end
 
-`bun run e2e [-- --no-build]` needs Playwright and a Chromium install already present; it does not install them. It serves `packages/client/dist` on a free port and checks, in order: title screen without console errors, campaign level 1 starts, the first incident shows in the feed, selecting it opens the radial menu, Repair clears the incident, Modes shows the daily card as "Not open yet" on a fresh save, and the manual opens. Each step prints PASS or FAIL. Screenshots of failures go to a folder under the system temp directory, which the script prints.
+`bun run e2e [-- --no-build]` uses the Playwright version in bun.lock. Install Chromium with `bunx --no-install playwright install --with-deps chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible installed Chromium executable. It serves `packages/client/dist` on a free port and checks, in order: title screen without console errors, campaign level 1 starts, the first incident shows in the feed, selecting it opens the radial menu, Repair clears the incident, Modes shows the daily card as "Not open yet" on a fresh save, a new level can be played and repaired after reloading offline, and the manual opens. Each step prints PASS or FAIL. Screenshots of failures go to a folder under the system temp directory, which the script prints.
 
 ## Where things live
 
@@ -50,9 +50,9 @@ The Android scripts and `bun run server` are defined in `package.json` but were 
 `.github/workflows/ci.yml` runs on every push and pull request.
 
 - `check`: `bun install --frozen-lockfile`, typecheck, `bun test`, `bun run build`, `bun run bench -- --quick --check`.
-- `e2e` (after `check` passes): installs Playwright without saving it to `package.json`, installs Chromium with `npx playwright install --with-deps chromium`, then `bun run e2e`.
+- `e2e` (after `check` passes): installs the locked dependencies and matching Chromium, then runs `bun run e2e`.
 
-There are no deploy steps. The workflow has not run on GitHub; only the commands in it were run locally, except the Playwright install steps.
+Deployment and device verification are tracked in [Release readiness](RELEASE.md).
 
 ## Android
 

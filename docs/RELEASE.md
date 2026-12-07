@@ -1,0 +1,23 @@
+# ENTROPY release readiness
+
+## Baseline
+
+The remote head of `ccr-b4efe1b5-vzhqqa` was verified as `173a3150ec1e0c7c4bd8a6a8d72a454650d4dca3`. Development continues on `codex/entropy-release`. The baseline GitHub Actions [run 47835543544](https://github.com/mikumikudayoo/game/actions/runs/47835543544) passed its check and browser jobs and retained zero build artifacts.
+
+A fresh Bun 1.4.5 frozen install completed on Linux. The production client produced eight precache assets totaling 675 KiB, plus its service worker and source maps. The baseline download is named `entropy-173a315-development.zip`.
+
+## Verification checklist
+
+- [x] Resolve upstream SHA and create an independent branch.
+- [x] Install frozen dependencies, typecheck the baseline, build and serve the baseline web client.
+- [ ] Build and inspect Android APK, install and launch where a device is available.
+- [ ] Verify cached single-player in a browser with network disconnected.
+- [ ] Validate campaign structure, quiet health, introduction order, expert, casual and idle outcomes.
+- [ ] Verify finale feasibility, daily and weekly tuning.
+- [ ] Verify meaningful failure states, modifiers and deterministic replays.
+- [ ] Test concurrent multiplayer clients, conflict handling and reconnect.
+- [ ] Test save migrations, campaign expansion and level pack import.
+- [ ] Inspect mobile UI, contextual help and equipped cosmetics.
+- [ ] Record eight real spectator runs and capture their outcomes.
+- [ ] Verify final typecheck, unit/integration tests, benchmark, production builds and CI.
+- [ ] Deliver the branch, build artifacts and qualification results.

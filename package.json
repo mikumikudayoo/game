@@ -24,6 +24,7 @@
     "@capacitor/cli": "^9.1.0",
     "@capacitor/core": "^9.1.0",
     "@types/bun": "1.4.5",
+    "playwright": "1.65.2",
     "typescript": "5.9.3"
   }
 }
