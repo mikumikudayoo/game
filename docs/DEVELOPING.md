@@ -13,7 +13,7 @@ Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 | `bun test` | All unit tests. |
 | `bun run typecheck` | `tsc -p tsconfig.json --noEmit`. |
 | `bun run tools help` | Lists the level tools. `bun run tools <command> ...` runs one. |
-| `bun run validate:campaign` | Checks levels with `tools campaign`: structure, quiet run, introduction order, an expert win and an idle loss. The validator also records a casual run. Options `--from N --to M --jobs J` (defaults 1, 1000, 4). Exits 1 if any level fails. |
+| `bun run validate:campaign` | Checks levels with `tools campaign`: structure, quiet run, introduction order, an expert win and an idle loss. The validator also records a casual run. Options include `--from N --to M --jobs J`. The default range follows the main campaign manifest. Exits 1 if any level fails. |
 | `bun run bench -- --quick` | Simulation, snapshot, hash, generation and load timings. See below. |
 | `bun run e2e` | Builds the client and drives it in Chromium. See below. |
 | `bun run android:sync` | Builds, then runs `cap sync android`. |
@@ -22,7 +22,7 @@ Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 
 ### Tools
 
-`bun run tools` forwards to scripts in `packages/tools/src`: `generate`, `preview`, `validate`, `bot`, `export`, `import`, `modes` (all in `levels.ts`), `tune`, `tune-modes` and `lessons`. `campaign` is the range check behind `validate:campaign`. `tune` is slow and rewrites `packages/procgen/data/main.validation.json`; run it in the background.
+`bun run tools` forwards to scripts in `packages/tools/src`: `generate`, `edit`, `preview`, `validate`, `bot`, `export`, `import`, `modes` (all in `levels.ts`), `tune`, `tune-modes`, `qualify` and `lessons`. `campaign` is the range check behind `validate:campaign`. `tune` is slow and rewrites `packages/procgen/data/main.validation.json`; run it in the background.
 
 ### Bench
 
@@ -30,7 +30,7 @@ Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 
 ### End-to-end
 
-`bun run e2e [-- --no-build]` uses the Playwright version in bun.lock. Install Chromium with `bunx --no-install playwright install --with-deps chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible installed Chromium executable. It serves `packages/client/dist` on a free port and checks, in order: title screen without console errors, campaign level 1 starts, the first incident shows in the feed, selecting it opens the radial menu, Repair clears the incident, Modes shows the daily card as "Not open yet" on a fresh save, a new level can be played and repaired after reloading offline, and the manual opens. Each step prints PASS or FAIL. Screenshots of failures go to a folder under the system temp directory, which the script prints.
+`bun run e2e [-- --no-build]` uses the Playwright version in bun.lock. Install Chromium with `bunx --no-install playwright install --with-deps chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible installed Chromium executable. It serves `packages/client/dist` on a free port. It verifies the title, campaign start, incident feed, contextual repairs, daily and deep-link progression gates, a fresh offline shift, the manual and isolated spectator playback. Each step prints PASS or FAIL. Screenshots of failures go to a folder under the system temp directory, which the script prints.
 
 ## Where things live
 
@@ -46,10 +46,10 @@ Use Bun 1.4.5 and install dependencies with `bun install --frozen-lockfile`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request.
+`.github/workflows/ci.yml` verifies branch pushes and pull requests.
 
 - `check`: `bun install --frozen-lockfile`, typecheck, `bun test`, `bun run build`, `bun run bench -- --quick --check`.
-- `e2e` (after `check` passes): installs the locked dependencies and matching Chromium, then runs `bun run e2e`.
+- `e2e` installs locked Chromium and WebKit and runs the core browser suite, multiplayer, modifier visibility, PWA installability, offline community packs, touch controls and earned rewards.
 
 Deployment and device verification are tracked in [Release readiness](RELEASE.md).
 
