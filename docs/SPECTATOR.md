@@ -38,3 +38,20 @@ The script serves the production build on a free loopback port. It captures real
 Use `--levels 1,1000-extreme` to select cases, or `--dist PATH` for a separate production build. The standard set includes levels 1, 100, 250, 500, 750, 950, 1000 and the finale with Budget Cuts, Bureaucracy, Domino Effect, Entropy Incarnate, Obsolete Hardware and Rush Hour. Keep videos outside the source checkout. For a system Chromium set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable path. Install ffmpeg on the command path.
 
 The recording and replay-verification code must use the same source revision as the built game. An individual shift takes up to five minutes at normal speed. Select a job count suitable for real-time rendering on your machine.
+
+## Recorded shifts
+
+The December 7 development build produced eight 844×390 H.264 clips and 40 gameplay screenshots. Each outcome below came from the live Chromium client using the expert controller. Replaying its recorded inputs independently reproduced each final hash. The videos are silent and use 20 output frames per second. Busy rendering can repeat an image across adjacent frames. Each clip includes the final result for two seconds.
+
+| Level | Outcome | Accepted actions | Service uptime | Score | Final hash |
+| --- | --- | ---: | ---: | ---: | --- |
+| 1 | won | 2 | 89.3% | 11,717 | `3390745820` |
+| 100 | won | 10 | 87.4% | 11,690 | `4218291367` |
+| 250 | won | 6 | 98.9% | 13,587 | `2606907340` |
+| 500 | won | 19 | 99.7% | 13,698 | `612616768` |
+| 750 | won | 26 | 99.8% | 13,249 | `603887512` |
+| 950 | won | 43 | 96.1% | 13,336 | `4263718974` |
+| 1000 | won | 53 | 96.7% | 66,993 | `3782711168` |
+| 1000 (extreme) | lost | 73 | 88.5% | 98,815 | `55208995` |
+
+The modified finale lost public trust after 272.9 simulated seconds. Its score includes its modifier multiplier. The unmodified finale reached the end of the 300-second shift.
