@@ -154,6 +154,16 @@ try {
     }
   });
 
+  await step('ordinary campaign links respect progression', async () => {
+    await page.goto(url + '#play=main%3A1000');
+    await page.reload();
+    await page.locator('.campaign .level-card').waitFor();
+    if (await page.locator('.game-root').count()) throw new Error('Locked campaign link started a shift');
+    await page.goto(url + '#play=main%3A0001');
+    await page.reload();
+    await page.locator('.game-root').waitFor();
+  });
+
   await step('manual opens', async () => {
     await page.goto(url);
     await page.waitForSelector('.title-screen', { timeout: 15000 });

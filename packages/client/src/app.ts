@@ -7,7 +7,7 @@ import { Renderer, defaultView } from '@entropy/render';
 import { datacenter, lookOf } from '@entropy/content';
 import {
   dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, MAIN, modeLock, newSeed, previewLevel,
-  chapterMapLevel, resolveScenario, sandboxLevel, weeklyLevel,
+  chapterMapLevel, resolveScenario, sandboxLevel, unlockedLevels, weeklyLevel,
 } from '@entropy/procgen';
 import type { RaceStanding, SavedReplay, ServerMsg } from '@entropy/protocol';
 import { communityScenario, communityScreen } from './community.ts';
@@ -55,16 +55,21 @@ export class App {
       if (this.onTitle) this.title();
     });
     void cloud.start();
-    const hash = location.hash.slice(1);
-    if (hash.startsWith('play=')) {
-      const id = decodeURIComponent(hash.slice(5));
-      const def = this.findScenario(id);
-      if (def) return this.play(def, [], 'quick');
+    const link = new URLSearchParams(location.hash.slice(1));
+    const id = link.get('play');
+    if (id) {
+      const n = levelNumber(id);
+      if (n !== null && id.startsWith('main:')) return this.playLevel(n);
+      const won = (lv: number) => (save().progress[levelId(lv)]?.wins ?? 0) > 0;
+      if (!modeLock(id, won)) {
+        const choice = resolveScenario(id);
+        if (choice) return this.play(choice.def, choice.mods, 'quick');
+      }
     }
-    if (hash.startsWith('c=')) {
-      // shared challenge link: #c=E1-L42-blind
+    const code = link.get('c');
+    if (code) {
       history.replaceState(null, '', location.pathname + location.search);
-      if (decodeChallenge(decodeURIComponent(hash.slice(2))).ok) return this.challenge(decodeURIComponent(hash.slice(2)));
+      if (decodeChallenge(code).ok) return this.challenge(code);
     }
     this.title();
   }
@@ -92,13 +97,6 @@ export class App {
     this.overlay?.remove();
     this.overlay = null;
     this.game?.refresh();
-  }
-
-  /** Any playable definition by id: campaign levels are rebuilt from their number. */
-  findScenario(id: string): ScenarioDef | null {
-    const n = levelNumber(id);
-    if (n !== null && id.startsWith('main:')) return loadLevel(n);
-    return resolveScenario(id)?.def ?? null;
   }
 
   // ------------------------------------------------------------ attract mode
@@ -211,6 +209,8 @@ export class App {
 
   /** Build a campaign level (up to a second on a big map), then start it. */
   playLevel(n: number): void {
+    const open = unlockedLevels((id) => (save().progress[id]?.wins ?? 0) > 0);
+    if (!open.has(n)) return this.levels();
     this.prepare(`Preparing level ${n}…`, () => this.play(loadLevel(n), this.campaignMods, 'campaign'));
   }
 
