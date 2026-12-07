@@ -21,3 +21,7 @@ A fresh Bun 1.4.5 frozen install completed on Linux. The production client produ
 - [ ] Record eight real spectator runs and capture their outcomes.
 - [ ] Verify final typecheck, unit/integration tests, benchmark, production builds and CI.
 - [ ] Deliver the branch, build artifacts and qualification results.
+
+## Campaign qualification
+
+The incumbent controller lost the original finale around 262 seconds. The updated finale connects SCADA plants to the control network and arms the dawn restoration objective after the final trip. Qualification records the result of all three reference controllers on every shipped level. Each CI shard retains its per-level JSONL so an individual loss can be examined and reproduced.
