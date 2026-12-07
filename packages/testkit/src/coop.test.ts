@@ -93,7 +93,14 @@ describe('co-op over the network', () => {
       }
       if (frames % 12 === 0) for (const act of bot.think()) a.driver!.issue(act);
     }, 1000 / 60);
+    // Network throughput and bot intervention are separate assertions. A generated shift
+    // may intentionally stay quiet for longer than the throughput sample.
     await sleep(7000);
+    expect(a.sim!.tick).toBeGreaterThan(100);
+    const until = Date.now() + 10000;
+    while ((!a.sim!.score.actions || a.sim!.score.actions !== b.sim!.score.actions) && Date.now() < until) {
+      await sleep(50);
+    }
     clearInterval(loop);
 
     const serverRoom = [...srv.hub.rooms.values()].find((r) => r.info().code === room.room.code)!;
@@ -111,8 +118,6 @@ describe('co-op over the network', () => {
     expect(a.sim!.score.actions).toBeGreaterThan(0);
     expect(b.sim!.score.actions).toBe(a.sim!.score.actions);
     expect(a.syncs + b.syncs).toBe(0);
-    // most of the 7 s of real time was simulated (20 ticks per second)
-    expect(a.sim!.tick).toBeGreaterThan(100);
     a.client.close();
     b.client.close();
   }, 20000);
