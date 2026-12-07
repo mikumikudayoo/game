@@ -3,7 +3,7 @@
  * what the set does to the score, whether it still counts as a ranked run,
  * and which combinations are impossible or likely to be.
  */
-import { checkModifiers, MODIFIERS, MODIFIER_PRESETS, type ModCategory, modifier } from '@entropy/engine';
+import { checkModifiers, MODIFIERS, MODIFIER_PRESETS, type ModCategory, type ScenarioDef, modifier } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import { clear, h, icon } from './dom.ts';
 import { closePopover, modifierMark } from './help.ts';
@@ -22,6 +22,7 @@ const CATEGORY: Record<ModCategory, string> = {
 export interface PickerOptions {
   /** mechanics of the level, to flag modifiers that would do nothing */
   mechanics?: string[];
+  scenario?: ScenarioDef;
   /** modifiers fixed by the mode (daily twists): shown, not removable */
   locked?: string[];
   /** hide practice-only modifiers (custom challenge codes are meant to be compared) */
@@ -31,6 +32,7 @@ export interface PickerOptions {
 }
 
 export function modPicker(initial: string[], opts: PickerOptions, done: (mods: string[]) => void, cancel: () => void): HTMLElement {
+  const mechanics = opts.scenario?.mechanics ?? opts.mechanics;
   const locked = new Set(opts.locked ?? []);
   const chosen = new Set(initial.filter((m) => !locked.has(m)));
   const summary = h('div', { class: 'mod-summary', 'aria-live': 'polite' });
@@ -40,10 +42,10 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
   const presets = h('div', { class: 'row-buttons', 'aria-label': 'Modifier presets' });
   for (const preset of MODIFIER_PRESETS) {
     const ids = [...new Set([...locked, ...preset.ids])];
-    if (!checkModifiers(ids, opts.mechanics).ok) continue;
-    if (opts.mechanics && preset.ids.some((id) => {
+    if (!checkModifiers(ids, opts.scenario ?? mechanics).ok) continue;
+    if (mechanics && preset.ids.some((id) => {
       const req = modifier(id).requires;
-      return req && !req.some((m) => opts.mechanics!.includes(m));
+      return req && !req.some((m) => mechanics!.includes(m));
     })) continue;
     presets.append(h('button', { class: 'btn small', onclick: () => {
       chosen.clear();
@@ -65,7 +67,7 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
       for (const m of mods) {
         const on = chosen.has(m.id) || locked.has(m.id);
         const clash = !on ? ids.find((o) => m.incompatible?.includes(o) || modifier(o).incompatible?.includes(m.id)) : undefined;
-        const idle = opts.mechanics && m.requires && !m.requires.some((r) => opts.mechanics!.includes(r));
+        const idle = mechanics && m.requires && !m.requires.some((r) => mechanics!.includes(r));
         const b = h('button', {
           class: `mod${on ? ' on' : ''}${clash ? ' clash' : ''}${idle ? ' idle' : ''}${locked.has(m.id) ? ' fixed' : ''}`,
           'aria-pressed': on ? 'true' : 'false',
@@ -87,13 +89,13 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
           idle ? h('span', { class: 'mod-why' }, 'No effect on this level') : null,
           locked.has(m.id) ? h('span', { class: 'mod-why' }, 'Part of this shift') : null,
         );
-        const q = modifierMark(m.id, opts.mechanics);
+        const q = modifierMark(m.id, mechanics);
         row.append(h('div', { class: 'mod-cell' }, b, q));
       }
       list.append(h('section', null, h('h3', null, CATEGORY[cat]), row));
     }
     clear(summary);
-    const chk = checkModifiers(ids, opts.mechanics);
+    const chk = checkModifiers(ids, opts.scenario ?? mechanics);
     if (opts.sandbox) summary.append(h('div', { class: 'mod-rank practice' }, 'Sandbox practice'));
     else summary.append(
       h('div', { class: 'mod-mult' }, h('small', null, 'Score'), h('b', null, `×${chk.mult}`)),

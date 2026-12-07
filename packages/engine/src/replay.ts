@@ -26,7 +26,7 @@ export interface ReplayData {
  * `players` above 1 applies co-op scaling (see applyCoop).
  */
 export function createGame(def: ScenarioDef, mods: string[] = [], extra: Partial<SimParams> = {}, players = 1): Sim {
-  const chk = checkModifiers(mods, def.mechanics);
+  const chk = checkModifiers(mods, def);
   if (!chk.ok) throw new Error(chk.errors.join('; '));
   const tdef = mods.length ? applyModifierTransforms(def, mods) : def;
   const params = applyCoop({ ...applyModifierParams(mods, defaultParams()), ...extra }, players);

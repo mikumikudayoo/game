@@ -35,6 +35,10 @@ const addEvents = (def: ScenarioDef, events: EventDef[]): void => {
   def.events = [...def.events, ...events].sort((a, b) => a.t - b.t);
 };
 
+function reserveIds(def: ScenarioDef): Set<string> {
+  return new Set(def.nodes.filter(n => n.type === 'genset' || n.type === 'battery').map(n => n.id));
+}
+
 export const MODIFIERS: ModifierDef[] = [
   // tempo
   { id: 'overclock', name: 'Overclock', desc: 'The world runs 1.5x faster.', category: 'tempo', mult: 1.25, speed: 1.5, incompatible: ['hyperdrive', 'calm'], ranked: true, weight: 1 },
@@ -45,7 +49,7 @@ export const MODIFIERS: ModifierDef[] = [
   { id: 'decay', name: 'Information Decay', desc: 'Board warnings arrive 3 seconds late. Watch the signal paths between reports.', category: 'information', mult: 1.35, params: { telemetryDelay: 3 }, ranked: true, weight: 1.3 },
   { id: 'tunnel', name: 'Tunnel Vision', desc: 'No off-screen incident indicators.', category: 'information', mult: 1.15, ranked: true, weight: 0.6 },
   // resources
-  { id: 'budget', name: 'Budget Cuts', desc: 'Half the budget and one crew fewer.', category: 'resources', mult: 1.3, params: { crewDelta: -1 }, scale: { budgetMult: 0.5 }, incompatible: ['unlimited'], ranked: true, weight: 1.4 },
+  { id: 'budget', name: 'Budget Cuts', desc: 'Half the starting budget. Teams lose one crew, down to a minimum of one.', category: 'resources', mult: 1.3, params: { crewDelta: -1 }, scale: { budgetMult: 0.5 }, incompatible: ['unlimited'], ranked: true, weight: 1.4 },
   { id: 'trucks', name: 'Old Trucks', desc: 'Crews drive 40% slower.', category: 'resources', mult: 1.2, scale: { crewSpeed: 0.6 }, ranked: true, weight: 1 },
   { id: 'bureaucracy', name: 'Bureaucracy', desc: 'Crews wait for permits on site; repairs take longer.', category: 'resources', mult: 1.25, params: { permitDelay: 4 }, scale: { repairMult: 1.3 }, ranked: true, weight: 1.1 },
   { id: 'austerity', name: 'Austerity', desc: 'No income during the shift.', category: 'resources', mult: 1.15, scale: { incomeMult: 0 }, incompatible: ['unlimited'], ranked: true, weight: 0.6 },
@@ -69,7 +73,7 @@ export const MODIFIERS: ModifierDef[] = [
     } },
   { id: 'noredundancy', name: 'No Redundancy', desc: 'No UPS, no backup generators, no grid batteries.', category: 'reliability', mult: 1.35, params: { noBackup: true }, requires: ['power'], ranked: true, weight: 1.5,
     transform: (def) => {
-      const drop = new Set(def.nodes.filter((n) => n.type === 'genset' || n.type === 'battery').map((n) => n.id));
+      const drop = reserveIds(def);
       def.nodes = def.nodes.filter((n) => !drop.has(n.id));
       def.links = def.links.filter((l) => !drop.has(l.a) && !drop.has(l.b));
     } },
@@ -102,7 +106,7 @@ export const MODIFIERS: ModifierDef[] = [
       addEvents(def, ev);
     } },
   // meta
-  { id: 'iron', name: 'Iron Operator', desc: 'No pausing, no checkpoints, no assists.', category: 'meta', mult: 1.2, params: { iron: true }, incompatible: ['gentle'], ranked: true, weight: 0.4 },
+  { id: 'iron', name: 'Iron Operator', desc: 'The shift keeps moving through menus. Pausing and checkpoint rewinds are disabled.', category: 'meta', mult: 1.2, params: { iron: true }, incompatible: ['gentle'], ranked: true, weight: 0.4 },
   { id: 'entropy', name: 'Entropy Incarnate', desc: 'A director keeps adding crises, faster the better you do.', category: 'meta', mult: 1.6, params: { adaptive: true }, ranked: true, weight: 2.5 },
   { id: 'gentle', name: 'Gentle Shift', desc: 'Public trust drains half as fast. Practice only.', category: 'meta', mult: 0.6, scale: { pressureMult: 0.5 }, incompatible: ['iron'], ranked: false, weight: -1 },
 ];
@@ -139,7 +143,9 @@ export interface ModCheck {
   key: string;
 }
 
-export function checkModifiers(ids: string[], mechanics?: string[]): ModCheck {
+export function checkModifiers(ids: string[], context?: string[] | ScenarioDef): ModCheck {
+  const def = context && !Array.isArray(context) ? context : undefined;
+  const mechanics = Array.isArray(context) ? context : def?.mechanics;
   const errors: string[] = [];
   const warnings: string[] = [];
   const uniq = [...new Set(ids)].sort();
@@ -164,6 +170,22 @@ export function checkModifiers(ids: string[], mechanics?: string[]): ModCheck {
     speed *= m.speed ?? 1;
     if (!m.ranked) ranked = false;
     if (applicable) weight += m.weight;
+  }
+  if (def && uniq.includes('noredundancy')) {
+    const reserves = reserveIds(def);
+    const removed = new Set(reserves);
+    for (const l of def.links) {
+      if (reserves.has(l.a) || reserves.has(l.b)) removed.add(l.id ?? `${l.a}~${l.b}~${l.kind}`);
+    }
+    for (const o of def.objectives) {
+      const targets = o.kind === 'recover' ? [o.target] : 'nodes' in o ? o.nodes : [];
+      const missing = targets.find(target => removed.has(target));
+      if (!missing) continue;
+      const name = def.nodes.find(node => node.id === missing)?.name ?? missing;
+      const conflict = `No Redundancy removes ${name}, which this objective needs.`;
+      if (o.primary === false) warnings.push(conflict);
+      else errors.push(conflict);
+    }
   }
   if (weight >= 7) warnings.push('This combination is extreme. It may be impossible on later levels.');
   else if (weight >= 4.5) warnings.push('This combination is very demanding.');

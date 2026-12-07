@@ -260,3 +260,21 @@ test('presets have deterministic combined effects, distinct categories and hones
     expect(checkModifiers([m.id, m.id]).mult).toBe(checkModifiers([m.id]).mult);
   }
 });
+
+test('No Redundancy cannot delete a required recovery target, including a feeder', () => {
+  const b = new ScenarioBuilder('test:reserves', 'Reserve shift').mechanics('power')
+    .node('diesel','genset',0,0,{name:'Hospital diesel'}).node('ex','exchange',80,0);
+  b.link('diesel','ex','power',{id:'feed'});
+  for (const target of ['diesel','feed']) {
+    const condition = target === 'feed' ? 'line' : 'online';
+    b.def.objectives = [{kind:'recover',target,condition,after:10}];
+    expect(checkModifiers(['noredundancy'], b.def).ok).toBe(false);
+    expect(() => createGame(b.def, ['noredundancy'])).toThrow(/objective needs/);
+    b.def.objectives[0]!.primary = false;
+    const optional = checkModifiers(['noredundancy'], b.def);
+    expect(optional.ok).toBe(true);
+    expect(optional.warnings).toContainEqual(expect.stringContaining('objective needs'));
+  }
+  b.def.objectives = [];
+  expect(checkModifiers(['noredundancy'], b.def).ok).toBe(true);
+});

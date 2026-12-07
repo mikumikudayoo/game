@@ -196,8 +196,8 @@ export class App {
       play: (n) => this.playLevel(n),
       mods: () => this.campaignMods,
       pickMods: (n) => {
-        const mech = previewLevel(n).mechanics;
-        this.show(modPicker(this.campaignMods, { mechanics: mech, title: `Modifiers · level ${n}` }, (m) => { this.campaignMods = m; this.levels(n); }, () => this.levels(n)));
+        const scenario = loadLevel(n);
+        this.show(modPicker(this.campaignMods, { scenario, title: `Modifiers · level ${n}` }, (m) => { this.campaignMods = m; this.levels(n); }, () => this.levels(n)));
       },
     }, focus));
   }
@@ -344,8 +344,8 @@ export class App {
       send: (msg) => net?.send(msg) ?? false,
       connect: () => net?.connect(),
       pickMods: () => {
-        const mech = previewLevel(this.mpDraft.level).mechanics;
-        this.show(modPicker(this.mpDraft.mods, { mechanics: mech, rankedOnly: this.mpDraft.mode === 'race', title: `Modifiers · level ${this.mpDraft.level}` }, (m) => { this.mpDraft.mods = m; this.multiplayer(); }, () => this.multiplayer()));
+        const scenario = loadLevel(this.mpDraft.level);
+        this.show(modPicker(this.mpDraft.mods, { scenario, rankedOnly: this.mpDraft.mode === 'race', title: `Modifiers · level ${this.mpDraft.level}` }, (m) => { this.mpDraft.mods = m; this.multiplayer(); }, () => this.multiplayer()));
       },
       openSettings: () => this.openOverlay(settingsScreen(() => { this.closeOverlay(); this.multiplayer(); }, () => {})),
       back: () => {
@@ -516,6 +516,15 @@ export class App {
       openManual: () => this.openOverlay(manualScreen(() => this.closeOverlay())),
       ...extra,
     };
+    const check = checkModifiers(mods, def);
+    if (!check.ok) {
+      this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'alertdialog' },
+        h('h1', null, 'Modifier conflict'),
+        ...check.errors.map(message => h('p', null, message)),
+        h('button', { class: 'btn primary', onclick: cfg.onQuit }, 'Back'),
+      )));
+      return;
+    }
     this.game = new GameScreen(this.canvas, this.ui, cfg);
   }
 

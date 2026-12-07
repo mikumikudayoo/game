@@ -47,7 +47,7 @@ try {
     console.log('PASS', mods.join('+') || 'standard', report);
   }
   const save = loadSave(null);
-  for (let i = 1; i <= 50; i++) {
+  for (let i = 1; i <= 150; i++) {
     save.progress['main:' + String(i).padStart(4,'0')] = {wins:1,plays:1,best:100,stars:1,byMods:{}};
   }
   await page.goto(server.url.href);
@@ -71,6 +71,18 @@ try {
   await card.getByRole('button',{name:'Open sandbox'}).click();
   await page.locator('.banner .chip.hot').filter({hasText:'Budget Cuts'}).waitFor();
   console.log('PASS sandbox applies a compatible preset and warns about the extreme additions');
+  await page.goto(server.url.href);
+  await page.evaluate(async () => {
+    const module = '/app.js';
+    const { App } = await import(module);
+    const app = new App(document.querySelector('canvas')!, document.querySelector('main')!);
+    app.levels(110);
+  });
+  await page.locator('.mods-btn').click();
+  await page.locator('button.mod').filter({hasText:'No Redundancy'}).click();
+  await page.getByText(/No Redundancy removes .+ which this objective needs/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Use these'}).isDisabled(), true);
+  console.log('PASS level 110 refuses a modifier that removes the required battery');
 } finally {
   await browser.close();
   server.stop(true);

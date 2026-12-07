@@ -183,7 +183,7 @@ export function mountSpectator(): void {
     if (!SPEEDS.includes(requestedSpeed)) throw new RangeError('Invalid speed.');
     const selectedMods = [...new Set(options.mods ?? [])].sort();
     const def = loadLevel(options.level);
-    const check = checkModifiers(selectedMods, def.mechanics);
+    const check = checkModifiers(selectedMods, def);
     if (!check.ok) throw new Error(check.errors.join(' '));
     clearGame();
     level = options.level;
@@ -243,7 +243,7 @@ export function mountSpectator(): void {
     const modButton = h('button', { class: 'btn', type: 'button', onclick: () => {
       if (!input.reportValidity()) return;
       const close = () => panel.remove();
-      const panel = modPicker(mods, { mechanics: loadLevel(input.valueAsNumber).mechanics }, ids => {
+      const panel = modPicker(mods, { scenario: loadLevel(input.valueAsNumber) }, ids => {
         mods = ids; modButton.textContent = `Modifiers (${mods.length})`; close();
       }, close);
       panel.style.zIndex = '10'; host.append(panel);
