@@ -41,6 +41,9 @@ jobs:
         with:
           bun-version: 1.4.5
       - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '17093898'
+          packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "platform-tools"
       - run: bun install --frozen-lockfile
       - run: bun run android:apk
