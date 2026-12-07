@@ -4,6 +4,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import type { SpectatorOptions } from '../../client/src/spectator.ts';
 import { loadLevel } from '@entropy/procgen';
+import { captureVideo } from './capture-video.ts';
 import { verifyReplay } from '@entropy/engine';
 
 function arg(key: string, fallback: string): string {
@@ -41,6 +42,7 @@ const errors: string[] = [];
 async function record({ id, options }: typeof cases[number]): Promise<void> {
   const prefix = join(output, 'level-' + id);
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true });
+  let video: Awaited<ReturnType<typeof captureVideo>> | undefined;
   try {
     const page = await context.newPage();
     const failures: string[] = [];
@@ -52,8 +54,8 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
       await window.__spectator!.start(config);
       window.__spectator!.pause();
     }, options);
-    const path = prefix + '.webm';
-    await page.screencast.start({ path, size: viewport });
+    const path = prefix + '.mp4';
+    video = await captureVideo(page, path, viewport);
     await page.evaluate(() => window.__spectator!.resume());
     const initial = await page.evaluate(() => window.__spectator!.state());
     console.log(`Level ${id}: recording ${initial.duration}s shift at 1×`);
@@ -98,14 +100,14 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
     const verified = verifyReplay(loadLevel(options.level), replay);
     if (!verified.ok || verified.sim.status !== state.result.status) throw new Error('The command log failed independent replay verification. Rebuild the client with the current source.');
     await page.screenshot({ path: prefix + '-result.png' });
-    await page.waitForTimeout(900);
-    await page.screencast.stop();
+    const timing = await video.finish(state.time);
     const bytes = (await stat(path)).size;
     if (!bytes) throw new Error('Video file is empty.');
     await writeFile(prefix + '.replay.json', JSON.stringify(replay));
-    await writeFile(prefix + '.json', JSON.stringify({ ...state, viewport, playbackSpeed: options.speed, bytes }, null, 2));
+    await writeFile(prefix + '.json', JSON.stringify({ ...state, viewport, playbackSpeed: options.speed, timing, bytes }, null, 2));
     console.log(`Level ${id}: ${state.result.status}, ${state.actions} actions, hash ${verified.hash}, ${bytes} bytes`);
   } finally {
+    video?.abort();
     await context.close();
   }
 }

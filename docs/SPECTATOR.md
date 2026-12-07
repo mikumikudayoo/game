@@ -28,13 +28,13 @@ From the repository root:
 
 ```sh
 bun install --frozen-lockfile
-bunx playwright install --with-deps chromium ffmpeg
+bunx playwright install --with-deps chromium
 bun run build
 bun packages/tools/src/record-gameplay.ts --out /tmp/entropy-recordings --jobs 2
 ```
 
-The script serves the production build on a free loopback port. It captures real-time 844×390 Chromium video at the game's normal speed. Each finished shift produces a WebM, map/action/result PNGs, incident and recovery PNGs when those events occur, replay JSON and outcome JSON. The recorder checks the action log in a second simulation and checks that the browser never opened a multiplayer socket or wrote campaign progression. It keeps genuine losses.
+The script serves the production build on a free loopback port. It captures real-time 844×390 Chromium video at the game's normal speed. It uses the system ffmpeg with libx264 to timestamp real frames against simulation time. A slow renderer can repeat frames, and the result screen stays visible for two seconds. Each finished shift produces an MP4, map/action/result PNGs, incident and recovery PNGs when those events occur, replay JSON and outcome JSON. The recorder checks the action log in a second simulation and checks that the browser never opened a multiplayer socket or wrote campaign progression. It keeps genuine losses.
 
-Use `--levels 1,1000-extreme` to select cases, or `--dist PATH` for a separate production build. The standard set includes levels 1, 100, 250, 500, 750, 950, 1000 and the finale with Budget Cuts, Bureaucracy, Domino Effect, Entropy Incarnate, Obsolete Hardware and Rush Hour. Keep videos outside the source checkout. For a system Chromium set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable path. Playwright's ffmpeg installation is still required.
+Use `--levels 1,1000-extreme` to select cases, or `--dist PATH` for a separate production build. The standard set includes levels 1, 100, 250, 500, 750, 950, 1000 and the finale with Budget Cuts, Bureaucracy, Domino Effect, Entropy Incarnate, Obsolete Hardware and Rush Hour. Keep videos outside the source checkout. For a system Chromium set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable path. Install ffmpeg on the command path.
 
 The recording and replay-verification code must use the same source revision as the built game. An individual shift takes up to five minutes at normal speed. Select a job count suitable for real-time rendering on your machine.
