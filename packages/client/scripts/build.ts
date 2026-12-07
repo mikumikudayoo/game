@@ -3,6 +3,7 @@
  * packages/client/dist, copies public/ (manifest, icons), and writes a
  * service worker that precaches exactly the files this build produced.
  */
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
@@ -47,8 +48,12 @@ async function walk(dir: string): Promise<string[]> {
   return files;
 }
 const files = (await walk(out)).map((f) => relative(out, f).split('\\').join('/')).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
-const stamp = `${version}-${Date.now().toString(36)}`;
-const sw = (await Bun.file(join(root, 'scripts', 'sw.template.js')).text())
+files.sort();
+const template = await Bun.file(join(root, 'scripts', 'sw.template.js')).text();
+const digest = createHash('sha256').update(template);
+for (const file of files) digest.update(file).update(await Bun.file(join(out, file)).bytes());
+const stamp = `${version}-${digest.digest('hex').slice(0, 16)}`;
+const sw = template
   .replace('__CACHE__', `entropy-${stamp}`)
   .replace('__FILES__', JSON.stringify(['./', ...files.map((f) => `./${f}`)]));
 await writeFile(join(out, 'sw.js'), sw);
