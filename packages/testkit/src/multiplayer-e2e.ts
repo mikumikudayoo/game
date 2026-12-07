@@ -81,7 +81,18 @@ try {
     await p.getByRole('textbox', { name: 'Room code' }).fill(code);
     await p.getByRole('button', { name: watch ? 'Watch' : 'Join', exact: true }).click();
   }
-  await joinRoom(guest.page);
+  // A lobby notification may arrive midway through typing an invitation. A validation
+  // update follows the same render path as connection, queue and error notifications.
+  const input = guest.page.getByRole('textbox', { name: 'Room code' });
+  await input.fill(code.slice(0, 3));
+  const draftInput = await input.elementHandle();
+  await guest.page.getByRole('button', { name: 'Join', exact: true }).click();
+  await guest.page.getByRole('alert').filter({ hasText: 'Room codes have 5 characters.' }).waitFor();
+  assert(await draftInput!.evaluate(el => el.isConnected && (el as HTMLInputElement).value.length === 3));
+  await input.press('End');
+  await input.pressSequentially(code.slice(3));
+  assert.equal(await input.inputValue(), code);
+  await guest.page.getByRole('button', { name: 'Join', exact: true }).click();
   const start = host.page.getByRole('button', { name: 'Start', exact: true });
   assert.equal(await start.isEnabled(), false);
   assert.equal(await guest.page.getByRole('button', { name: 'Start', exact: true }).count(), 0);

@@ -10,7 +10,7 @@ import { fmtT, type ReplayData } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import type { ConnState } from '../net.ts';
 import { save } from '../store.ts';
-import { clear, h, icon } from './dom.ts';
+import { h, icon } from './dom.ts';
 
 /** What the screen shows. The app updates it and calls `emit`. */
 export class MpModel {
@@ -115,21 +115,39 @@ export function multiplayerScreen(d: MpDeps): { el: HTMLElement; dispose(): void
     body,
   );
 
+  if (!d.hasServer) {
+    body.append(h('section', { class: 'panel mp-panel' },
+      h('h2', null, 'No server set'),
+      h('p', null, 'Multiplayer needs a server address. Enter one in Settings, under Multiplayer and sync, then come back here.'),
+      h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', onclick: () => d.openSettings() }, icon('gear'), 'Open Settings')),
+    ));
+    return { el, dispose() {} };
+  }
+  const status = h('div', { class: 'note mp-status', role: 'status' });
+  const error = h('div', { class: 'mp-error', role: 'alert' });
+  body.append(status, error);
+  let lobby: ReturnType<typeof lobbyView> | undefined;
+  let panel: HTMLElement | undefined;
   const render = () => {
-    clear(body);
-    if (!d.hasServer) {
-      body.append(h('section', { class: 'panel mp-panel' },
-        h('h2', null, 'No server set'),
-        h('p', null, 'Multiplayer needs a server address. Enter one in Settings, under Multiplayer and sync, then come back here.'),
-        h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', onclick: () => d.openSettings() }, icon('gear'), 'Open Settings')),
-      ));
+    const m = d.model;
+    status.textContent = m.conn === 'open' ? '' : m.conn === 'idle' ? 'Not connected.' : m.conn === 'connecting' ? 'Connecting…' : 'Reconnecting…';
+    status.hidden = !status.textContent;
+    error.textContent = m.error ?? '';
+    error.hidden = !m.error;
+    if (!m.room && lobby) {
+      lobby.update();
       return;
     }
-    const m = d.model;
-    const conn = m.conn === 'open' ? null : m.conn === 'idle' ? 'Not connected.' : m.conn === 'connecting' ? 'Connecting…' : 'Reconnecting…';
-    if (conn) body.append(h('div', { class: 'note mp-status', role: 'status' }, conn));
-    if (m.error) body.append(h('div', { class: 'mp-error', role: 'alert' }, m.error));
-    body.append(m.room ? roomView(d, m.room, m.you, m.standings) : lobbyView(d));
+    panel?.remove();
+    if (m.room) {
+      lobby = undefined;
+      panel = roomView(d, m.room, m.you, m.standings);
+    } else {
+      lobby = lobbyView(d);
+      lobby.update();
+      panel = lobby.el;
+    }
+    body.append(panel);
   };
 
   const off = d.model.on(render);
@@ -138,14 +156,13 @@ export function multiplayerScreen(d: MpDeps): { el: HTMLElement; dispose(): void
   return { el, dispose: off };
 }
 
-function lobbyView(d: MpDeps): HTMLElement {
+function lobbyView(d: MpDeps): { el: HTMLElement; update(): void } {
   const dr = d.draft;
   const m = d.model;
   const levels = offeredLevels();
   if (levels.length && !levels.includes(dr.level)) dr.level = levels[0]!;
   const bands = offeredBands();
   if (bands.length && !bands.includes(dr.band)) dr.band = bands[bands.length - 1]!;
-  const ready = m.conn === 'open';
 
   const levelSel = h('select', { id: 'mp-level', 'aria-label': 'Level' }, ...levels.map((n) => h('option', { value: String(n) }, `Level ${n}`))) as HTMLSelectElement;
   levelSel.value = String(dr.level);
@@ -182,10 +199,11 @@ function lobbyView(d: MpDeps): HTMLElement {
     d.send({ t: 'quick', mode, band: dr.band });
   };
 
-  const dis = ready ? null : true;
-  const noLevel = levels.length === 0 ? true : null;
-  const noBand = bands.length === 0 ? true : null;
-  return h('div', { class: 'mp-grid' },
+  const matchNote = h('p', { class: 'note' });
+  const stopSearch = h('button', { class: 'btn', onclick: () => { d.send({ t: 'unqueue' }); m.queued = null; m.emit(); } }, 'Stop searching');
+  const coop = h('button', { class: 'btn primary', 'data-online': bands.length > 0, disabled: true, onclick: () => quick('coop') }, 'Co-op');
+  const race = h('button', { class: 'btn', 'data-online': bands.length > 0, disabled: true, onclick: () => quick('race') }, 'Race');
+  const el = h('div', { class: 'mp-grid' },
     h('section', { class: 'panel mp-panel' }, h('h2', null, 'Create a room'),
       h('div', { class: 'field' }, h('label', { for: 'mp-mode' }, 'Mode'), mode),
       h('div', { class: 'field' }, h('label', { for: 'mp-level' }, 'Level'), levelSel),
@@ -193,7 +211,7 @@ function lobbyView(d: MpDeps): HTMLElement {
       h('div', { class: 'field' }, h('label', null, 'Modifiers'), modLine, h('button', { class: 'btn small', onclick: () => d.pickMods() }, 'Change')),
       h('div', { class: 'field' }, h('label', { for: 'mp-max' }, 'Players'), maxSel),
       h('div', { class: 'field' }, h('label', { for: 'mp-public' }, 'Listed for quick match'), pub),
-      h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', disabled: ready && !noLevel ? null : true, onclick: () => {
+      h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', 'data-online': levels.length > 0, disabled: true, onclick: () => {
         m.error = null;
         if (dr.seed && !/^[a-z0-9]{1,8}$/.test(dr.seed)) {
           m.error = 'Use 1 to 8 letters or digits for a custom seed.';
@@ -206,21 +224,25 @@ function lobbyView(d: MpDeps): HTMLElement {
     h('section', { class: 'panel mp-panel' }, h('h2', null, 'Join by code'),
       h('div', { class: 'field' }, h('label', { for: 'mp-code' }, 'Code'), code),
       h('div', { class: 'row-buttons' },
-        h('button', { class: 'btn primary', disabled: dis, onclick: () => join(false) }, 'Join'),
-        h('button', { class: 'btn', disabled: dis, onclick: () => join(true) }, 'Watch'),
+        h('button', { class: 'btn primary', 'data-online': true, disabled: true, onclick: () => join(false) }, 'Join'),
+        h('button', { class: 'btn', 'data-online': true, disabled: true, onclick: () => join(true) }, 'Watch'),
       ),
     ),
     h('section', { class: 'panel mp-panel' }, h('h2', null, 'Quick match'),
-      h('p', { class: 'note' }, m.queued ?? (bands.length ? 'Pairs you with other players waiting in the same chapter.' : 'Opens when you have won the level that introduces the chapter 1 systems.')),
+      matchNote,
       h('div', { class: 'field' }, h('label', { for: 'mp-band' }, 'Chapter'), bandSel),
-      m.queued
-        ? h('div', { class: 'row-buttons' }, h('button', { class: 'btn', onclick: () => { d.send({ t: 'unqueue' }); m.queued = null; m.emit(); } }, 'Stop searching'))
-        : h('div', { class: 'row-buttons' },
-          h('button', { class: 'btn primary', disabled: ready && !noBand ? null : true, onclick: () => quick('coop') }, 'Co-op'),
-          h('button', { class: 'btn', disabled: ready && !noBand ? null : true, onclick: () => quick('race') }, 'Race'),
-        ),
+      h('div', { class: 'row-buttons' }, coop, race, stopSearch),
     ),
   );
+  const update = () => {
+    // Connection and queue notifications can arrive between keydown and input.
+    // Keep draft controls and their focus in place while updating available commands.
+    for (const button of el.querySelectorAll<HTMLButtonElement>('button[data-online]')) button.disabled = m.conn !== 'open';
+    stopSearch.hidden = !m.queued;
+    coop.hidden = race.hidden = !!m.queued;
+    matchNote.textContent = m.queued ?? (bands.length ? 'Pairs you with other players waiting in the same chapter.' : 'Opens when you have won the level that introduces the chapter 1 systems.');
+  };
+  return { el, update };
 }
 
 function roomView(d: MpDeps, room: RoomInfo, you: number, standings: RaceStanding[]): HTMLElement {
