@@ -30,7 +30,8 @@
  */
 import type { Action, ReplayData, Snapshot, TimedAction } from '@entropy/engine';
 
-export const NET_VERSION = 1;
+/** Bump when deterministic game behavior or room synchronization changes. */
+export const NET_VERSION = 2;
 export const MAX_PLAYERS = 8;
 /** how long a dropped player's slot is kept */
 export const RESUME_WINDOW_S = 60;
@@ -66,6 +67,8 @@ export interface RoomInfo {
   maxPlayers: number;
   public: boolean;
   state: RoomState;
+  /** Incremented for each shift in the same room. */
+  round: number;
   /** slot of the host (may start the game, change the scenario) */
   host: number;
   players: PlayerInfo[];

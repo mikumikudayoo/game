@@ -20,7 +20,7 @@ import { GameScreen, type GameConfig, type GameResult, type Mode } from './game.
 import { h, clear, icon } from './ui/dom.ts';
 import { manualScreen } from './ui/manual.ts';
 import { settingsScreen } from './ui/settings.ts';
-import { MpModel, multiplayerScreen, newDraft, standingsList, type MpDraft } from './ui/multiplayer.ts';
+import { MpModel, multiplayerScreen, newDraft, offeredLevels, standingsList, type MpDraft } from './ui/multiplayer.ts';
 import { LocalDriver } from './driver.ts';
 import { NetClient, NetDriver, wsUrl } from './net.ts';
 import { cloud } from './sync.ts';
@@ -285,6 +285,11 @@ export class App {
       m.emit();
     });
     net.on('room', (r) => {
+      if (m.room?.state === 'ended' && r.room.state === 'lobby') {
+        m.standings = [];
+        m.raceResult = null;
+        m.activeRace = '';
+      }
       m.room = r.room;
       m.you = r.you;
       m.queued = null;
@@ -327,7 +332,7 @@ export class App {
       connect: () => net?.connect(),
       pickMods: () => {
         const mech = previewLevel(this.mpDraft.level).mechanics;
-        this.show(modPicker(this.mpDraft.mods, { mechanics: mech, title: `Modifiers · level ${this.mpDraft.level}` }, (m) => { this.mpDraft.mods = m; this.multiplayer(); }, () => this.multiplayer()));
+        this.show(modPicker(this.mpDraft.mods, { mechanics: mech, rankedOnly: this.mpDraft.mode === 'race', title: `Modifiers · level ${this.mpDraft.level}` }, (m) => { this.mpDraft.mods = m; this.multiplayer(); }, () => this.multiplayer()));
       },
       openSettings: () => this.openOverlay(settingsScreen(() => { this.closeOverlay(); this.multiplayer(); }, () => {})),
       back: () => {
@@ -373,7 +378,7 @@ export class App {
           quickStart: true,
           driver: (sm) => new NetDriver(sm, net, s.you, { players: room?.players, onReject: (r) => this.game?.notice(r) }),
           onQuit: () => this.leaveRoom(),
-          onEnd: (r) => this.netResults(r),
+          onEnd: (r) => this.netResults(r, room, s.you),
           onRestart: undefined,
         });
       } else {
@@ -393,14 +398,36 @@ export class App {
     }
   }
 
-  /** Co-op result card. Nothing is recorded in the campaign. */
-  private netResults(r: GameResult): void {
+  private netResults(r: GameResult, room: MpModel['room'], slot: number): void {
     const won = r.status === 'won';
+    let credit = '';
+    const level = levelNumber(r.def.id);
+    const key = room && `${room.id}:${room.round}`;
+    if (slot >= 0 && key && key !== this.mp.creditedRound && level && offeredLevels().includes(level)) {
+      this.mp.creditedRound = key;
+      const rec = record(r.def.id);
+      const profile = save();
+      rec.plays++;
+      profile.stats.played++;
+      profile.stats.playSeconds += r.time;
+      if (won) {
+        rec.wins++;
+        profile.stats.won++;
+        const stars = r.ranked ? r.score.stars : Math.min(1, r.score.stars);
+        profile.capsules.tokens += Math.max(0, stars - rec.stars);
+        rec.stars = Math.max(rec.stars, stars);
+        const category = `coop-${r.replay.players}:${checkModifiers(r.mods).key}`;
+        if (r.ranked) rec.byMods[category] = Math.max(rec.byMods[category] ?? 0, r.score.total);
+        credit = 'Team win saved to your campaign.';
+      }
+      commit(true);
+    }
     this.endGame();
     this.startAttract();
     this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'dialog', 'aria-label': won ? 'Shift survived' : 'Shift lost' },
       h('h1', { style: `color:${won ? 'var(--ok)' : 'var(--fail)'}` }, won ? 'SHIFT SURVIVED' : 'SHIFT LOST'),
       h('div', { class: 'why' }, r.reason),
+      credit ? h('div', { class: 'note' }, credit) : null,
       h('div', { class: 'big' }, r.score.total.toLocaleString()),
       h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · ${fmtT(r.time)}`),
       h('div', { class: 'row-buttons', style: 'margin-top:14px' },

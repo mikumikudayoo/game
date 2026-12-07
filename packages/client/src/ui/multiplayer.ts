@@ -4,7 +4,7 @@
  * app keeps up to date from server messages; it sends through the client.
  */
 import { modNames } from './modpicker.ts';
-import { chapterMapLevel, CHAPTERS, levelId, unlockedLevels, unmetIntro } from '@entropy/procgen';
+import { chapterMapLevel, CHAPTERS, levelId, levelNumber, unlockedLevels, unmetIntro } from '@entropy/procgen';
 import { MAX_PLAYERS, SLOT_COLORS, type ClientMsg, type RaceStanding, type RoomInfo, type RoomMode } from '@entropy/protocol';
 import { fmtT, type ReplayData } from '@entropy/engine';
 import { audio } from '../audio.ts';
@@ -21,6 +21,7 @@ export class MpModel {
   error: string | null = null;
   standings: RaceStanding[] = [];
   activeRace = '';
+  creditedRound = '';
   raceResult: ReplayData | null = null;
   conn: ConnState = 'idle';
   private fns = new Set<() => void>();
@@ -37,6 +38,7 @@ export class MpModel {
     this.queued = null;
     this.standings = [];
     this.activeRace = '';
+    this.creditedRound = '';
     this.raceResult = null;
   }
 }
@@ -226,6 +228,8 @@ function roomView(d: MpDeps, room: RoomInfo, you: number, standings: RaceStandin
   const me = room.players.find((p) => p.slot === you);
   const isHost = you >= 0 && room.host === you;
   const everyoneReady = room.players.filter((p) => p.connected).every((p) => p.ready);
+  const n = levelNumber(room.scenarioId);
+  const next = n && offeredLevels().includes(n + 1) ? n + 1 : null;
   const seated = room.players.filter((p) => p.connected).length;
   const rows = room.players.map((p) => h('li', { class: p.connected ? '' : 'away' },
     h('span', { class: 'dot', style: `background:${SLOT_COLORS[p.slot % SLOT_COLORS.length]}` }),
@@ -245,6 +249,12 @@ function roomView(d: MpDeps, room: RoomInfo, you: number, standings: RaceStandin
         : null,
       isHost && room.state === 'lobby'
         ? h('button', { class: 'btn primary', disabled: everyoneReady && seated > 0 ? null : true, title: everyoneReady ? '' : 'Everyone connected must be ready', onclick: () => d.send({ t: 'start' }) }, 'Start')
+        : null,
+      isHost && room.state === 'ended' && next
+        ? h('button', { class: 'btn primary', onclick: () => d.send({ t: 'setup', scenarioId: levelId(next), mods: room.mods }) }, `Level ${next}`)
+        : null,
+      isHost && room.state === 'ended'
+        ? h('button', { class: 'btn', onclick: () => d.send({ t: 'setup', scenarioId: room.scenarioId, mods: room.mods }) }, 'Play again')
         : null,
       h('button', { class: 'btn', onclick: () => { d.send({ t: 'leave' }); m.reset(); m.emit(); } }, 'Leave'),
     ),

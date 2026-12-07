@@ -108,6 +108,7 @@ export function prepareScenario(scenarioId: unknown, mods: unknown): Prepared | 
 export class Room {
   readonly id = crypto.randomUUID();
   state: RoomState = 'lobby';
+  round = 0;
   host = 0;
   members: Member[] = [];
   spectators = new Set<Peer>();
@@ -162,6 +163,7 @@ export class Room {
       maxPlayers: this.maxPlayers,
       public: this.isPublic,
       state: this.state,
+      round: this.round,
       host: this.host,
       players,
       spectators: this.spectators.size,
@@ -345,9 +347,19 @@ export class Room {
 
   private setup(peer: Peer, m: Member | undefined, scenarioId: string, mods: string[]): void {
     if (!m || m.slot !== this.host) return void sendError(peer, 'not-host', 'Only the host can change the scenario');
-    if (this.state !== 'lobby') return;
+    if (this.state === 'running') return;
     const prep = prepareScenario(scenarioId, mods);
     if (!prep || (this.mode === 'race' && (!checkModifiers(prep.mods).ranked || prep.def.tags?.includes('sandbox')))) return void sendError(peer, 'bad-scenario', 'This scenario cannot be played here');
+    if (this.state === 'ended') {
+      this.state = 'lobby';
+      this.sim = null;
+      this.results.clear();
+      this.inflight.clear();
+      this.cursors.clear();
+      this.pings = [];
+      this.compact();
+      this.fixHost();
+    }
     this.scenarioId = prep.def.id;
     this.def = prep.def;
     this.mods = prep.mods;
@@ -373,6 +385,7 @@ export class Room {
     this.compact();
     this.fixHost();
     this.state = 'running';
+    this.round++;
     this.speed = checkModifiers(this.mods).speed;
     const players = this.members.length;
     this.broadcastRoom();
@@ -507,10 +520,14 @@ export class Room {
     const none: Verdict = { valid: false, verified: false, score: 0, status: 'lost', time: 0 };
     const shape = parseReplay(replay);
     if (typeof shape === 'string') return this.recordResult(m, replay, { ...none, error: shape });
+    const round = this.round;
+    const finish = (verdict: Verdict) => {
+      if (this.round === round) this.recordResult(m, replay, verdict);
+    };
     this.inflight.add(m.slot);
     this.opts.pool.verify(replay).then(
-      (v) => this.recordResult(m, replay, v),
-      (e) => this.recordResult(m, replay, { ...none, error: e instanceof BusyError ? 'verification busy' : 'verification failed' }),
+      finish,
+      (e) => finish({ ...none, error: e instanceof BusyError ? 'verification busy' : 'verification failed' }),
     );
   }
 

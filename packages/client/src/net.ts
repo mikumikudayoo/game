@@ -18,7 +18,13 @@ export function httpBase(server: string): string | null {
   let s = server.trim();
   if (!s) return null;
   if (!/^[a-z]+:\/\//i.test(s)) s = `${/^(localhost|127\.|\[::1\])/i.test(s) ? 'http' : 'https'}://${s}`;
-  return s.replace(/\/+$/, '');
+  try {
+    const url = new URL(s);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
 }
 
 /** WebSocket URL for a server address (http becomes ws, https becomes wss). */
@@ -204,6 +210,7 @@ export class NetClient implements NetLink {
         this.inRoom = false;
         break;
       case 'error':
+        if (m.code === 'version') this.wanted = false;
         if (m.code === 'resume-failed' || (this.watchCode && m.code === 'no-room')) this.inRoom = false;
         break;
     }

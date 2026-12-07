@@ -91,7 +91,7 @@ const roomMsg = (players: { slot: number; name: string }[] = []): ServerMsg => (
   t: 'room',
   you: 0,
   room: {
-    id: 'r', code: 'ABCDE', mode: 'coop', scenarioId: 'main:0060', mods: [], maxPlayers: 2, public: false, state: 'lobby', host: 0, spectators: 0,
+    id: 'r', code: 'ABCDE', mode: 'coop', scenarioId: 'main:0060', mods: [], maxPlayers: 2, public: false, state: 'lobby', round: 0, host: 0, spectators: 0,
     players: players.map((p) => ({ ...p, color: '', connected: true, ready: true })),
   },
 });
@@ -135,6 +135,8 @@ describe('NetClient', () => {
     expect(wsUrl('localhost:8080')).toBe('ws://localhost:8080/ws');
     expect(httpBase('a.example')).toBe('https://a.example');
     expect(httpBase('  ')).toBeNull();
+    expect(httpBase('https://')).toBeNull();
+    expect(httpBase('https://a.example/#oops')).toBeNull();
   });
 });
 
