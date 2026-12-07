@@ -675,6 +675,14 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
   for (const uid of n.units) {
     const u = s.units[uid]!;
     if (u.deadlock) add(`kill${uid}`, 'Break deadlock', { t: 'kill', unit: uid }, true);
+    if (u.state === UnitRun.Running && u.leakRate > 0 && u.leak > 0.12) add(`restart${uid}`, `Restart leaking ${u.svc}`, { t: 'restart', unit: uid }, true);
+    if (u.hosted && s.has('virtualization') && (u.state === UnitRun.Crashed || !n.alive || s.def.tags?.includes('intro'))) {
+      const destinations = s.nodes.filter(dest => dest.i !== i && s.types[dest.i]!.compute && dest.alive && !dest.units.some(id => s.units[id]!.svc === u.svc));
+      for (const dest of destinations) {
+        const action: Action = { t: 'migrate', unit: uid, to: dest.i };
+        if (!validateAction(s, action)) add(`migrate${uid}-${dest.i}`, `Move ${u.svc} to ${dest.name}`, action);
+      }
+    }
     if (u.state === UnitRun.Crashed) add(`restart${uid}`, `Restart ${u.svc}`, { t: 'restart', unit: uid }, true);
     if (s.has('keys') && s.reg.service(u.svc).secure) add(`rotate${uid}`, `Rotate ${u.svc} keys`, { t: 'rotate', unit: uid }, u.keyAge > 0.75);
     if (s.has('queues') && s.reg.service(u.svc).kind === 'request') {
@@ -683,6 +691,7 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
     }
   }
   if (t.consumes && s.has('shedding')) add('priority', n.prio === 0 ? 'Priority: normal' : 'Priority: low', { t: 'priority', node: i, level: n.prio === 0 ? 1 : 0 });
+  if (t.consumes && s.has('priority') && n.prio !== 2) add('critical', 'Priority: critical', { t: 'priority', node: i, level: 2 });
   if (t.physical && t.actions.includes('toggle')) add('power', n.on ? 'Switch off' : 'Switch on', { t: 'power', node: i, on: !n.on }, !n.on);
   return out;
 }
