@@ -225,6 +225,14 @@ export { glossaryTerm };
 const SEEN_KEY = 'entropy.helpSeen';
 let seen: Set<string> | null = null;
 const counts = new Map<string, number>();
+let rememberInStorage = true;
+
+/** Bot selections in the local developer viewer must not dismiss a player's discovery cues. */
+export function useTransientHelp(): void {
+  rememberInStorage = false;
+  seen = new Set();
+  counts.clear();
+}
 
 function loadSeen(): Set<string> {
   if (seen) return seen;
@@ -239,6 +247,7 @@ function loadSeen(): Set<string> {
 }
 
 function saveSeen(): void {
+  if (!rememberInStorage) return;
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify([...loadSeen()]));
   } catch {

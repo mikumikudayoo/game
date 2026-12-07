@@ -90,11 +90,11 @@ async function record({ id, options }: typeof cases[number]): Promise<void> {
       await page.waitForTimeout(120);
     }
     const { state, replay, save } = await page.evaluate(() => ({
-      state: window.__spectator!.state(), replay: window.__spectator!.replay(), save: localStorage.getItem('entropy.save'),
+      state: window.__spectator!.state(), replay: window.__spectator!.replay(), save: localStorage.length,
     }));
     if (!replay || !state.result?.matchesReference || state.phase !== 'finished') throw new Error('Recording did not finish with the reference hash.');
     if (state.actions && !action) throw new Error('Missing component action screenshot.');
-    if (save !== null) throw new Error('Spectator wrote player progression.');
+    if (save) throw new Error('Spectator wrote to player storage.');
     const verified = verifyReplay(loadLevel(options.level), replay);
     if (!verified.ok || verified.sim.status !== state.result.status) throw new Error('The command log failed independent replay verification. Rebuild the client with the current source.');
     await page.screenshot({ path: prefix + '-result.png' });

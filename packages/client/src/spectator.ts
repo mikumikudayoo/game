@@ -4,6 +4,7 @@ import { GameScreen, type GameResult } from './game.ts';
 import { CONTROLLERS, type Controller, prepareRun, SpectatorDriver, type SpectatorView } from './spectator-driver.ts';
 import { actionsFor } from './ui/actions.ts';
 import { h } from './ui/dom.ts';
+import { useTransientHelp } from './ui/help.ts';
 import { modPicker } from './ui/modpicker.ts';
 import './spectator.css';
 
@@ -117,6 +118,7 @@ class BotPointer implements SpectatorView {
 }
 
 export function mountSpectator(): void {
+  useTransientHelp();
   const host = document.querySelector<HTMLElement>('#ui')!;
   const canvas = document.querySelector<HTMLCanvasElement>('#board')!;
   let game: GameScreen | null = null;
