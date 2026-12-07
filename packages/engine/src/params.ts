@@ -55,8 +55,6 @@ export interface SimParams {
   hintOverride: number;
   /** telemetry delay seconds (Information Decay, client-side presentation) */
   telemetryDelay: number;
-  /** telemetry noise amplitude 0..1 (client-side presentation) */
-  telemetryNoise: number;
   /** no checkpoints / assists (Iron Operator) */
   iron: boolean;
   /** health-check interval seconds for load balancers */
@@ -105,7 +103,6 @@ export function defaultParams(): SimParams {
     players: 1,
     coopRate: 0,
     telemetryDelay: 0,
-    telemetryNoise: 0,
     iron: false,
     healthInterval: 2,
     electionTime: 3,

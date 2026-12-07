@@ -42,18 +42,18 @@ export const MODIFIERS: ModifierDef[] = [
   { id: 'calm', name: 'Calm Shift', desc: 'The world runs at 0.6x speed. Practice only.', category: 'tempo', mult: 0.5, speed: 0.6, incompatible: ['overclock', 'hyperdrive'], ranked: false, weight: -1 },
   // information
   { id: 'blind', name: 'Blind Diagnosis', desc: 'No root-cause trails or labels. Infer causes from symptoms.', category: 'information', mult: 1.4, params: { hintOverride: 2 }, ranked: true, weight: 1.5 },
-  { id: 'decay', name: 'Information Decay', desc: 'Telemetry arrives 3 seconds late and a little noisy.', category: 'information', mult: 1.35, params: { telemetryDelay: 3, telemetryNoise: 0.15 }, ranked: true, weight: 1.3 },
+  { id: 'decay', name: 'Information Decay', desc: 'Board warnings arrive 3 seconds late. Watch the signal paths between reports.', category: 'information', mult: 1.35, params: { telemetryDelay: 3 }, ranked: true, weight: 1.3 },
   { id: 'tunnel', name: 'Tunnel Vision', desc: 'No off-screen incident indicators.', category: 'information', mult: 1.15, ranked: true, weight: 0.6 },
   // resources
   { id: 'budget', name: 'Budget Cuts', desc: 'Half the budget and one crew fewer.', category: 'resources', mult: 1.3, params: { crewDelta: -1 }, scale: { budgetMult: 0.5 }, incompatible: ['unlimited'], ranked: true, weight: 1.4 },
   { id: 'trucks', name: 'Old Trucks', desc: 'Crews drive 40% slower.', category: 'resources', mult: 1.2, scale: { crewSpeed: 0.6 }, ranked: true, weight: 1 },
   { id: 'bureaucracy', name: 'Bureaucracy', desc: 'Crews wait for permits on site; repairs take longer.', category: 'resources', mult: 1.25, params: { permitDelay: 4 }, scale: { repairMult: 1.3 }, ranked: true, weight: 1.1 },
   { id: 'austerity', name: 'Austerity', desc: 'No income during the shift.', category: 'resources', mult: 1.15, scale: { incomeMult: 0 }, incompatible: ['unlimited'], ranked: true, weight: 0.6 },
-  { id: 'unlimited', name: 'Open Checkbook', desc: 'Effectively unlimited budget. Sandbox only.', category: 'resources', mult: 0, scale: { budgetMult: 100 }, incompatible: ['budget', 'austerity'], ranked: false, weight: -2 },
+  { id: 'unlimited', name: 'Open Checkbook', desc: 'Start with 100 times the normal budget. Practice only.', category: 'resources', mult: 0, scale: { budgetMult: 100 }, incompatible: ['budget', 'austerity'], ranked: false, weight: -2 },
   // reliability
   { id: 'obsolete', name: 'Obsolete Hardware', desc: 'Equipment fails about twice as often.', category: 'reliability', mult: 1.3, scale: { hazardMult: 2.2 }, ranked: true, weight: 1.3,
     transform: (def) => { def.mechanics = [...new Set([...def.mechanics, 'wear'])]; for (const n of def.nodes) n.wear = Math.max(n.wear ?? 0, 0.35); } },
-  { id: 'domino', name: 'Domino Effect', desc: 'Overloads trip faster and restored loads surge harder.', category: 'reliability', mult: 1.35, scale: { cascadeMult: 1.8 }, ranked: true, weight: 1.4 },
+  { id: 'domino', name: 'Domino Effect', desc: 'Overloads trip faster and restored loads surge harder.', category: 'reliability', mult: 1.35, scale: { cascadeMult: 1.8 }, requires: ['flow', 'blackstart', 'shedding'], ranked: true, weight: 1.4 },
   { id: 'permanent', name: 'Permanent Damage', desc: 'Some hardware failures cannot be repaired. Route around them.', category: 'reliability', mult: 1.3, params: { permanentDamage: 0.3 }, ranked: true, weight: 1.4 },
   { id: 'murphy', name: "Murphy's Law", desc: 'Incidents arrive in pairs.', category: 'reliability', mult: 1.35, scale: { compoundMult: 2 }, ranked: true, weight: 1.6,
     transform: (def, rng) => {
@@ -61,14 +61,13 @@ export const MODIFIERS: ModifierDef[] = [
       const links = def.links.filter((l) => l.kind !== 'coolant');
       for (const e of def.events) {
         if (e.kind === 'message' || !links.length) continue;
-        if (rng.chance(0.6)) {
-          const l = rng.pick(links);
-          extra.push({ t: e.t + 1 + rng.float() * 6, kind: 'cut', link: l.id ?? `${l.a}~${l.b}~${l.kind}` });
-        }
+        const other = links.filter((l) => e.kind !== 'cut' || l.id !== e.link);
+        const l = rng.pick(other.length ? other : links);
+        extra.push({ t: e.t + 1 + rng.float() * 6, kind: 'cut', link: l.id ?? `${l.a}~${l.b}~${l.kind}` });
       }
       addEvents(def, extra);
     } },
-  { id: 'noredundancy', name: 'No Redundancy', desc: 'No UPS, no backup generators, no grid batteries.', category: 'reliability', mult: 1.35, params: { noBackup: true }, ranked: true, weight: 1.5,
+  { id: 'noredundancy', name: 'No Redundancy', desc: 'No UPS, no backup generators, no grid batteries.', category: 'reliability', mult: 1.35, params: { noBackup: true }, requires: ['power'], ranked: true, weight: 1.5,
     transform: (def) => {
       const drop = new Set(def.nodes.filter((n) => n.type === 'genset' || n.type === 'battery').map((n) => n.id));
       def.nodes = def.nodes.filter((n) => !drop.has(n.id));
@@ -99,13 +98,20 @@ export const MODIFIERS: ModifierDef[] = [
   { id: 'viral', name: 'Gone Viral', desc: 'Sudden demand surges across the map.', category: 'demand', mult: 1.2, ranked: true, weight: 1,
     transform: (def, rng) => {
       const ev: EventDef[] = [];
-      for (let k = 0; k < 3; k++) ev.push({ t: def.duration * (0.15 + 0.25 * k) + rng.float() * 8, kind: 'surge', region: -1, dur: 25, mult: 1.6, svc: 'web' });
+      for (let k = 0; k < 3; k++) ev.push({ t: def.duration * (0.15 + 0.25 * k) + rng.float() * 8, kind: 'surge', region: -1, dur: 25, mult: 1.6 });
       addEvents(def, ev);
     } },
   // meta
   { id: 'iron', name: 'Iron Operator', desc: 'No pausing, no checkpoints, no assists.', category: 'meta', mult: 1.2, params: { iron: true }, incompatible: ['gentle'], ranked: true, weight: 0.4 },
   { id: 'entropy', name: 'Entropy Incarnate', desc: 'A director keeps adding crises, faster the better you do.', category: 'meta', mult: 1.6, params: { adaptive: true }, ranked: true, weight: 2.5 },
   { id: 'gentle', name: 'Gentle Shift', desc: 'Public trust drains half as fast. Practice only.', category: 'meta', mult: 0.6, scale: { pressureMult: 0.5 }, incompatible: ['iron'], ranked: false, weight: -1 },
+];
+
+export const MODIFIER_PRESETS = [
+  { name: 'Short staffed', ids: ['budget', 'trucks'] },
+  { name: 'Network rush', ids: ['overclock', 'rushhour', 'retrystorm'] },
+  { name: 'Blackout watch', ids: ['blind', 'domino', 'margins', 'noredundancy'] },
+  { name: 'Crisis shift', ids: ['bureaucracy', 'domino', 'entropy', 'murphy', 'rushhour'] },
 ];
 
 const BY_ID = new Map(MODIFIERS.map((m) => [m.id, m]));
@@ -148,13 +154,16 @@ export function checkModifiers(ids: string[], mechanics?: string[]): ModCheck {
       continue;
     }
     for (const other of m.incompatible ?? []) {
-      if (uniq.includes(other) && id < other) errors.push(`${m.name} cannot be combined with ${modifier(other).name}`);
+      if (uniq.includes(other) && (id < other || !BY_ID.get(other)?.incompatible?.includes(id))) {
+        errors.push(`${m.name} cannot be combined with ${modifier(other).name}`);
+      }
     }
-    if (mechanics && m.requires && !m.requires.some((r) => mechanics.includes(r))) warnings.push(`${m.name} has no effect here`);
-    mult *= m.mult;
+    const applicable = !mechanics || !m.requires || m.requires.some((r) => mechanics.includes(r));
+    if (applicable) mult *= m.mult;
+    else warnings.push(`${m.name} has no effect here and earns no score bonus.`);
     speed *= m.speed ?? 1;
     if (!m.ranked) ranked = false;
-    weight += m.weight;
+    if (applicable) weight += m.weight;
   }
   if (weight >= 7) warnings.push('This combination is extreme. It may be impossible on later levels.');
   else if (weight >= 4.5) warnings.push('This combination is very demanding.');

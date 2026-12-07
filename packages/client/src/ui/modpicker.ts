@@ -3,7 +3,7 @@
  * what the set does to the score, whether it still counts as a ranked run,
  * and which combinations are impossible or likely to be.
  */
-import { checkModifiers, MODIFIERS, type ModCategory, modifier } from '@entropy/engine';
+import { checkModifiers, MODIFIERS, MODIFIER_PRESETS, type ModCategory, modifier } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import { clear, h, icon } from './dom.ts';
 import { closePopover, mechanicMark } from './help.ts';
@@ -36,6 +36,21 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
   const list = h('div', { class: 'mod-list' });
 
   const all = () => [...locked, ...chosen];
+  const presets = h('div', { class: 'row-buttons', 'aria-label': 'Modifier presets' });
+  for (const preset of MODIFIER_PRESETS) {
+    const ids = [...new Set([...locked, ...preset.ids])];
+    if (!checkModifiers(ids, opts.mechanics).ok) continue;
+    if (opts.mechanics && preset.ids.some((id) => {
+      const req = modifier(id).requires;
+      return req && !req.some((m) => opts.mechanics!.includes(m));
+    })) continue;
+    presets.append(h('button', { class: 'btn small', onclick: () => {
+      chosen.clear();
+      for (const id of preset.ids) if (!locked.has(id)) chosen.add(id);
+      audio.click();
+      render();
+    } }, preset.name));
+  }
 
   const render = () => {
     closePopover(false);
@@ -97,7 +112,7 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
       h('button', { class: 'btn ghost', onclick: () => { chosen.clear(); audio.click(); render(); } }, 'Clear'),
       apply,
     ),
-    h('div', { class: 'screen-body mod-body' }, summary, list),
+    h('div', { class: 'screen-body mod-body' }, summary, presets, list),
   );
 }
 
