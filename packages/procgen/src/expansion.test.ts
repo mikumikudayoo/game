@@ -35,6 +35,9 @@ test('a pack round-trips edited content and sanitizes nested data before simulat
   const level = loadLevel(1);
   const doc = JSON.parse(exportPack(meta, [level]));
   doc.levels[0].nodes[0].extension = 'ignore';
+  doc.levels[0].links[0].srlg = 'Harbor corridor';
+  doc.levels[0].links[1].srlg = '';
+  doc.levels[0].events.push({ kind: 'srlgCut', t: 40, srlg: 'Harbor corridor' });
   const valid = loadPack(JSON.stringify(doc), { quiet: true });
   expect(valid.ok).toBe(true);
   expect(valid.pack?.levels[0]?.nodes[0]).not.toHaveProperty('extension');

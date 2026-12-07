@@ -8,10 +8,11 @@ const integer = v.pipe(number, v.integer());
 const fraction = v.pipe(number, v.minValue(0), v.maxValue(1));
 const id = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_.:-]{1,64}$/));
 const text = (limit: number) => v.pipe(v.string(), v.transform((s) => s.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, limit)));
+const groupName = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
 const optional = v.optional;
 const world = v.object({ w: positive, h: positive });
 const region = v.object({ id: integer, name: text(60), x: number, y: number, w: positive, h: positive });
-const unit = v.object({ svc: id, cluster: optional(id), cap: optional(positive), keyAge: optional(nonnegative) });
+const unit = v.object({ svc: id, cluster: optional(groupName), cap: optional(positive), keyAge: optional(nonnegative) });
 const node = v.object({
   id, type: id, x: number, y: number, region: optional(integer), name: optional(text(60)),
   scale: optional(positive), perf: optional(positive), prio: optional(v.picklist([0, 1, 2])), biz: optional(fraction),
@@ -21,7 +22,7 @@ const node = v.object({
 });
 const link = v.object({
   id: optional(id), a: id, b: id, kind: id, cap: optional(positive), open: optional(v.boolean()),
-  hp: optional(fraction), srlg: optional(id),
+  hp: optional(fraction), srlg: optional(v.union([v.literal(''), groupName])),
 });
 const eventBase = { t: nonnegative, warn: optional(nonnegative) };
 const regional = { ...eventBase, region: integer, dur: positive };
@@ -37,7 +38,7 @@ const event = v.variant('kind', [
   v.object({ ...eventBase, kind: v.literal('flare'), dur: positive, power: nonnegative }),
   v.object({ ...eventBase, kind: v.literal('quake'), region: integer, power: nonnegative }),
   v.object({ ...eventBase, kind: v.literal('revoke'), node: id }),
-  v.object({ ...eventBase, kind: v.literal('srlgCut'), srlg: id }),
+  v.object({ ...eventBase, kind: v.literal('srlgCut'), srlg: groupName }),
   v.object({ ...eventBase, kind: v.literal('corrupt'), node: id, amount: nonnegative }),
   v.object({ ...eventBase, kind: v.literal('leak'), node: id, rate: nonnegative }),
   v.object({ ...eventBase, kind: v.literal('message'), text: text(160), dur: optional(positive) }),
@@ -51,7 +52,7 @@ const objective = v.variant('kind', [
   v.object({ ...objectiveBase, kind: v.literal('renew'), nodes, by: nonnegative }),
   v.object({ ...objectiveBase, kind: v.literal('budget'), max: nonnegative }),
   v.object({ ...objectiveBase, kind: v.literal('noRootLoss') }),
-  v.object({ ...objectiveBase, kind: v.literal('quorum'), cluster: id, min: nonnegative }),
+  v.object({ ...objectiveBase, kind: v.literal('quorum'), cluster: groupName, min: nonnegative }),
   v.object({ ...objectiveBase, kind: v.literal('recover'), target: id, after: nonnegative, svc: optional(id),
     condition: v.picklist(['online', 'line', 'generating', 'freshKey', 'cleanMemory', 'workload', 'integrity', 'issuer', 'shed', 'priority', 'queue', 'unlocked', 'majority']) }),
 ]);
