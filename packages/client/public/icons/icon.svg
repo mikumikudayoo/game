@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#2de2e6" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2de2e6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="#05070f"/>
+  <circle cx="256" cy="256" r="200" fill="url(#g)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 160 L256 256 L362 160" stroke="#2de2e6" stroke-width="14"/>
+    <path d="M256 256 L256 380" stroke="#ffb000" stroke-width="14"/>
+    <path d="M256 256 L360 330" stroke="#ff3860" stroke-width="14" stroke-dasharray="26 22"/>
+    <polygon points="256,214 292,235 292,277 256,298 220,277 220,235" stroke="#e8f1ff" stroke-width="12" fill="#0b1024"/>
+    <circle cx="150" cy="160" r="26" stroke="#3cffa0" stroke-width="12" fill="#0b1024"/>
+    <circle cx="362" cy="160" r="26" stroke="#3cffa0" stroke-width="12" fill="#0b1024"/>
+    <rect x="232" y="368" width="48" height="48" rx="8" stroke="#ffb000" stroke-width="12" fill="#0b1024"/>
+    <circle cx="372" cy="338" r="26" stroke="#ff3860" stroke-width="12" fill="#0b1024"/>
+  </g>
+</svg>

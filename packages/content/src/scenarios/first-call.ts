@@ -8,7 +8,7 @@ export function firstCall() {
   const b = new ScenarioBuilder('main:0001', 'First Call', {
     brief: 'Three districts, one telephone exchange. Keep the phones working.',
     seed: 1001, world: { w: 1400, h: 800 }, crews: 1, budget: 100, duration: 55, startHour: 10,
-    hints: 'full', chapter: 1, level: 1, difficulty: 0,
+    hints: 'full', chapter: 1, level: 1, difficulty: 0, pressure: 0.45,
   });
   b.region(0, 'Old Town', 0, 0, 1400, 800);
   b.node('ex', 'exchange', 700, 400, { name: 'Central Exchange' });

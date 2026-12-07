@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#05070f" />
+  <meta name="description" content="ENTROPY: Everything Is Down. Keep a city's phones, power, networks and datacenters running while everything fails at once." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ENTROPY" />
+  <!-- manifest and icon links are injected by scripts/build.ts (they live in public/) -->
+  <title>ENTROPY: Everything Is Down</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <canvas id="board" aria-label="Infrastructure map" role="img"></canvas>
+  <div id="ui"></div>
+  <noscript>ENTROPY needs JavaScript to run.</noscript>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

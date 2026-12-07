@@ -1,0 +1,192 @@
+/**
+ * Heads-up display: top bar (level, clock, speed, trust, budget, crews),
+ * incident feed, objectives, toasts and the tutorial coach.
+ */
+import { CrewMode, type Incident, NONE, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
+import { h, clear, icon } from './dom.ts';
+
+export interface HudCallbacks {
+  menu(): void;
+  speed(s: number): void;
+  focus(r: Ref): void;
+  skipTutorial(): void;
+}
+
+export class Hud {
+  readonly el: HTMLElement;
+  private title = h('div', { class: 'name' });
+  private clock = h('div', { class: 'clock' });
+  private speedBtns: HTMLButtonElement[] = [];
+  private trustBox = h('div', { class: 'trust panel', role: 'meter', 'aria-label': 'Public trust', 'aria-valuemin': '0', 'aria-valuemax': '100' });
+  private trustVal = h('b');
+  private trustBar = h('i');
+  private svcVal = h('b');
+  private budget = h('span');
+  private crews = h('span', { class: 'crew-pips' });
+  private feed = h('section', { class: 'feed panel', 'aria-label': 'Incidents' });
+  private feedList = h('ul');
+  private feedCount = h('span', { class: 'count' });
+  private feedSig = '';
+  private objectives = h('section', { class: 'objectives panel', 'aria-label': 'Objectives' });
+  private objSig = '';
+  private toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  private coach = h('div', { class: 'coach panel', hidden: true, role: 'status' });
+  private coachText = h('p');
+  private coachStep = h('span', { class: 'step' });
+  private lastToast = new Map<string, number>();
+
+  constructor(private sim: Sim, private cb: HudCallbacks, opts: { canPause: boolean; canSpeed: boolean }) {
+    const speeds: [number, 'pause' | 'play' | 'fast', string][] = [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [2, 'fast', 'Double speed']];
+    const speedBox = h('div', { class: 'speed hud-block', role: 'group', 'aria-label': 'Game speed' });
+    for (const [v, ic, label] of speeds) {
+      if (v === 0 && !opts.canPause) continue;
+      if (v === 2 && !opts.canSpeed) continue;
+      const b = h('button', { 'aria-label': label, title: label, 'aria-pressed': v === 1 ? 'true' : 'false', onclick: () => this.cb.speed(v) }, icon(ic));
+      b.dataset.v = String(v);
+      this.speedBtns.push(b);
+      speedBox.append(b);
+    }
+    const left = h('div', { class: 'panel hud-block' },
+      h('button', { class: 'btn ghost icon-btn', 'aria-label': 'Menu', onclick: () => this.cb.menu() }, icon('menu')),
+      h('div', { class: 'hud-title' }, this.title, this.clock),
+      speedBox,
+    );
+    this.trustBox.append(
+      h('div', { class: 'row' }, h('span', null, 'Public trust ', this.trustVal), h('span', null, 'Service ', this.svcVal)),
+      h('div', { class: 'bar' }, this.trustBar),
+    );
+    const right = h('div', { class: 'panel res' },
+      h('div', { class: 'item', title: 'Budget' }, h('small', null, 'Budget'), this.budget),
+      h('div', { class: 'item', title: 'Crews (filled = busy)' }, h('small', null, 'Crews'), this.crews),
+    );
+    const top = h('div', { class: 'hud-top' }, left, this.trustBox, right);
+    const feedHead = h('header', null, h('span', null, 'Incidents'), this.feedCount);
+    feedHead.addEventListener('click', () => this.feed.classList.toggle('collapsed'));
+    this.feed.append(feedHead, this.feedList);
+    this.coach.append(this.coachText, this.coachStep, h('button', { class: 'btn ghost', onclick: () => this.cb.skipTutorial() }, 'Skip'));
+    this.el = h('div', { class: 'passthrough', style: 'position:absolute;inset:0' }, top, this.feed, this.objectives, this.toasts, this.coach);
+    this.title.textContent = sim.def.title;
+  }
+
+  foldFeed(fold: boolean): void {
+    this.feed.classList.toggle('collapsed', fold);
+  }
+
+  setSim(sim: Sim): void {
+    this.sim = sim;
+    this.feedSig = '';
+    this.objSig = '';
+    this.title.textContent = sim.def.title;
+  }
+
+  setSpeed(v: number): void {
+    for (const b of this.speedBtns) b.setAttribute('aria-pressed', b.dataset.v === String(v) ? 'true' : 'false');
+  }
+
+  update(extraClock?: string): void {
+    const sim = this.sim;
+    const dur = sim.def.duration;
+    this.clock.textContent = extraClock ?? (dur > 0 ? `${fmtT(Math.max(0, dur - sim.time))} left` : `${fmtT(sim.time)} survived`);
+    const tr = Math.round(sim.trust);
+    this.trustVal.textContent = String(tr);
+    this.trustBar.style.width = `${Math.max(0, Math.min(100, sim.trust))}%`;
+    this.trustBox.classList.toggle('low', sim.trust < 50 && sim.trust >= 25);
+    this.trustBox.classList.toggle('critical', sim.trust < 25);
+    this.trustBox.setAttribute('aria-valuenow', String(tr));
+    this.svcVal.textContent = `${Math.round(sim.avgHappy * 100)}%`;
+    this.budget.textContent = `◇ ${Math.round(sim.budget)}`;
+    // crews
+    const busy = sim.crews.map((c) => c.mode !== CrewMode.Idle);
+    const sig = busy.map((b) => (b ? 1 : 0)).join('');
+    if (this.crews.dataset.sig !== sig) {
+      this.crews.dataset.sig = sig;
+      clear(this.crews);
+      for (const b of busy) this.crews.append(h('i', { class: b ? 'busy' : '' }));
+    }
+    this.updateFeed();
+    this.updateObjectives();
+  }
+
+  private updateFeed(): void {
+    const sim = this.sim;
+    const list = [...sim.incidents.values()].sort((a, b) => b.sev - a.sev || a.start - b.start);
+    // group symptoms under shared roots: show roots first, then the rest
+    const sig = list.map((i) => `${i.id}:${i.sev}:${i.root}:${Math.floor((sim.time - i.start) / 5)}`).join(',');
+    this.feedCount.textContent = String(list.length);
+    if (sig === this.feedSig) return;
+    this.feedSig = sig;
+    clear(this.feedList);
+    if (!list.length) {
+      this.feedList.append(h('li', { class: 'empty' }, 'All systems nominal'));
+      return;
+    }
+    const roots = new Map<Ref, Incident[]>();
+    for (const inc of list) {
+      const arr = roots.get(inc.root) ?? [];
+      arr.push(inc);
+      roots.set(inc.root, arr);
+    }
+    let shown = 0;
+    for (const inc of list) {
+      if (shown >= 12) break;
+      const isRoot = inc.root === inc.target;
+      const group = roots.get(inc.root)!;
+      // collapse symptoms that share a root into one line under it
+      if (!isRoot && group.some((g) => g.target === inc.root)) continue;
+      if (!isRoot && group[0] !== inc) continue;
+      shown++;
+      const extra = group.length > 1 ? ` · ${group.length} affected` : '';
+      const reason = REASON_LABEL[inc.kind] ?? 'fault';
+      const glyph = isRoot ? '◆' : inc.sev >= 2 ? '✕' : '▲';
+      const target = isRoot ? inc.target : inc.root !== NONE ? inc.root : inc.target;
+      const label = isRoot ? sim.refName(inc.target) : sim.refName(inc.target);
+      this.feedList.append(
+        h('li', { class: `sev${inc.sev}${isRoot ? ' root' : ''}` },
+          h('button', { onclick: () => this.cb.focus(target), 'aria-label': `${label}: ${reason}` },
+            h('span', { class: 'glyph' }, glyph),
+            h('span', { class: 'what' }, h('b', null, label), h('span', null, `${reason}${extra}`)),
+            h('span', { class: 'age' }, `${Math.floor(sim.time - inc.start)}s`),
+          ),
+        ),
+      );
+    }
+  }
+
+  private updateObjectives(): void {
+    const sim = this.sim;
+    const sig = sim.objectives.map((o) => `${o.done}${o.failed}${Math.round(o.progress * 100)}`).join('|');
+    if (sig === this.objSig) return;
+    this.objSig = sig;
+    clear(this.objectives);
+    for (const o of sim.objectives) {
+      this.objectives.append(
+        h('div', { class: o.done ? 'done' : o.failed ? 'failed' : '' },
+          h('span', { class: 'mark' }, o.done ? '✓' : o.failed ? '✕' : '◇'),
+          h('span', null, o.label),
+          h('span', { class: 'prog' }, o.def.kind === 'uptime' || o.def.kind === 'protect' ? `${Math.round(o.progress * 100)}%` : o.done ? 'done' : ''),
+        ),
+      );
+    }
+  }
+
+  toast(text: string, kind: '' | 'warn' | 'fail' | 'ok' | 'combo' = '', ms = 3200): void {
+    const now = performance.now();
+    if ((this.lastToast.get(text) ?? 0) + 1500 > now) return;
+    this.lastToast.set(text, now);
+    const t = h('div', { class: `toast ${kind}` }, text.charAt(0).toUpperCase() + text.slice(1));
+    this.toasts.append(t);
+    while (this.toasts.children.length > 4) this.toasts.firstChild?.remove();
+    setTimeout(() => t.classList.add('out'), ms);
+    setTimeout(() => t.remove(), ms + 350);
+  }
+
+  setCoach(text: string | null, step = 0, total = 0): void {
+    if (!text) {
+      this.coach.hidden = true;
+      return;
+    }
+    this.coach.hidden = false;
+    if (this.coachText.textContent !== text) this.coachText.textContent = text;
+    this.coachStep.textContent = total > 1 ? `${step + 1}/${total}` : '';
+  }
+}
