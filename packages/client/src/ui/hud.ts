@@ -86,7 +86,7 @@ export class Hud {
   update(extraClock?: string): void {
     const sim = this.sim;
     const dur = sim.def.duration;
-    this.clock.textContent = extraClock ?? (dur > 0 ? `${fmtT(Math.max(0, dur - sim.time))} left` : `${fmtT(sim.time)} survived`);
+    this.clock.textContent = extraClock ?? (dur > 0 ? `${fmtT(Math.max(0, dur - sim.time))} left` : sim.params.sandbox ? `Sandbox · ${fmtT(sim.time)}` : `${fmtT(sim.time)} survived`);
     const tr = Math.round(sim.trust);
     this.trustVal.textContent = String(tr);
     this.trustBar.style.width = `${Math.max(0, Math.min(100, sim.trust))}%`;

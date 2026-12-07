@@ -27,6 +27,8 @@ export function createGame(def: ScenarioDef, mods: string[] = [], extra: Partial
   if (!chk.ok) throw new Error(chk.errors.join('; '));
   const tdef = mods.length ? applyModifierTransforms(def, mods) : def;
   const params = { ...applyModifierParams(mods, defaultParams()), ...extra };
+  // the definition says whether it is a sandbox, so replays and joins agree without extra flags
+  if (def.tags?.includes('sandbox')) params.sandbox = true;
   return new Sim(tdef, { params });
 }
 

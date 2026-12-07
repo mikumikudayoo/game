@@ -14,6 +14,23 @@ import { GEN_OFF, GEN_ON, GEN_STARTING, GEN_TRIPPED } from './systems/power.ts';
 import { restartUnit } from './systems/services.ts';
 import { reachable, growRouting } from './systems/routing.ts';
 import { hasSymptom, isActiveRoot } from './systems/incidents.ts';
+import { fireEvent } from './systems/hazards.ts';
+import type { EventDef } from './types.ts';
+
+/**
+ * Sandbox-only disruptions the player can cause on purpose. Indices, not ids,
+ * so they travel over the wire like every other action.
+ */
+export type ChaosEvent =
+  | { kind: 'cut'; link: number }
+  | { kind: 'damage'; node: number; amount: number }
+  | { kind: 'trip'; node: number }
+  | { kind: 'leak'; node: number; rate: number }
+  | { kind: 'corrupt'; node: number; amount: number }
+  | { kind: 'revoke'; node: number }
+  | { kind: 'storm' | 'heatwave'; region: number; dur: number; power: number }
+  | { kind: 'surge'; region: number; dur: number; mult: number }
+  | { kind: 'gpsLoss'; dur: number };
 
 export type Action =
   | { t: 'dispatch'; target: Ref; crew?: number; task?: string; p?: number }
@@ -36,7 +53,8 @@ export type Action =
   | { t: 'promote'; unit: number; p?: number }
   | { t: 'scrub'; node: number; p?: number }
   | { t: 'build'; a: number; b: number; kind: string; p?: number }
-  | { t: 'share'; unit: number; share: number; p?: number };
+  | { t: 'share'; unit: number; share: number; p?: number }
+  | { t: 'chaos'; ev: ChaosEvent; p?: number };
 
 export type ActionType = Action['t'];
 
@@ -89,6 +107,7 @@ export function targetOf(s: Sim, a: Action): Ref {
     case 'share':
       return unitOk(s, a.unit) ? s.units[a.unit]!.node : NONE;
     case 'recall':
+    case 'chaos':
       return NONE;
     case 'build':
       return a.a;
@@ -289,8 +308,72 @@ export function validateAction(s: Sim, a: Action): string | null {
       if (nearestFreeCrew(s, a.a) < 0) return 'no free crew';
       return null;
     }
+    case 'chaos':
+      return validateChaos(s, a.ev);
   }
   return null;
+}
+
+const finite = (x: unknown, lo: number, hi: number): boolean => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+
+function validateChaos(s: Sim, e: ChaosEvent): string | null {
+  if (!s.params.sandbox) return 'only in the sandbox';
+  if (!e || typeof e !== 'object') return 'bad event';
+  switch (e.kind) {
+    case 'cut':
+      if (!linkOk(s, e.link)) return 'bad link';
+      if (s.links[e.link]!.virt !== 0) return 'not a physical line';
+      return s.links[e.link]!.hp <= 0.05 ? 'already cut' : null;
+    case 'damage':
+      if (!nodeOk(s, e.node) || !s.types[e.node]!.physical) return 'bad node';
+      return finite(e.amount, 0.05, 1) ? null : 'bad amount';
+    case 'trip':
+    case 'revoke':
+      return nodeOk(s, e.node) ? null : 'bad node';
+    case 'leak':
+      if (!nodeOk(s, e.node) || !s.types[e.node]!.compute) return 'not a server';
+      return finite(e.rate, 0.001, 0.05) ? null : 'bad rate';
+    case 'corrupt':
+      if (!nodeOk(s, e.node)) return 'bad node';
+      return finite(e.amount, 0.05, 1) ? null : 'bad amount';
+    case 'storm':
+    case 'heatwave':
+      if (!s.def.regions.some((r) => r.id === e.region)) return 'bad region';
+      return finite(e.dur, 5, 300) && finite(e.power, 0.1, 1.5) ? null : 'bad strength';
+    case 'surge':
+      if (e.region !== -1 && !s.def.regions.some((r) => r.id === e.region)) return 'bad region';
+      return finite(e.dur, 5, 300) && finite(e.mult, 1, 4) ? null : 'bad strength';
+    case 'gpsLoss':
+      return finite(e.dur, 5, 300) ? null : 'bad duration';
+    default:
+      return 'unknown event';
+  }
+}
+
+/** Turn a validated chaos action into the scheduled-event form the hazard system fires. */
+function chaosToEvent(s: Sim, e: ChaosEvent): EventDef {
+  const t = s.time;
+  switch (e.kind) {
+    case 'cut':
+      return { t, kind: 'cut', link: s.links[e.link]!.id };
+    case 'damage':
+      return { t, kind: 'damage', node: s.nodes[e.node]!.id, amount: e.amount };
+    case 'trip':
+      return { t, kind: 'trip', node: s.nodes[e.node]!.id };
+    case 'revoke':
+      return { t, kind: 'revoke', node: s.nodes[e.node]!.id };
+    case 'leak':
+      return { t, kind: 'leak', node: s.nodes[e.node]!.id, rate: e.rate };
+    case 'corrupt':
+      return { t, kind: 'corrupt', node: s.nodes[e.node]!.id, amount: e.amount };
+    case 'storm':
+    case 'heatwave':
+      return { t, kind: e.kind, region: e.region, dur: e.dur, power: e.power };
+    case 'surge':
+      return { t, kind: 'surge', region: e.region, dur: e.dur, mult: e.mult };
+    case 'gpsLoss':
+      return { t, kind: 'gpsLoss', dur: e.dur };
+  }
 }
 
 function countIncoming(s: Sim, node: number): number {
@@ -539,6 +622,9 @@ export function applyAction(s: Sim, a: Action): void {
       s.emit({ type: 'action', ref: a.a, player: p, text: `crew ${crew + 1} building ${a.kind}`, kind: 'build' });
       return;
     }
+    case 'chaos':
+      fireEvent(s, chaosToEvent(s, a.ev));
+      return;
   }
 }
 

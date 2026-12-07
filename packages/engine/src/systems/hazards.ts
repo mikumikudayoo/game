@@ -87,6 +87,11 @@ function cutLink(s: Sim, j: number, cause: string): void {
   s.emit({ type: 'event', ref: LINK_BASE + j, text: cause });
 }
 
+/** Apply one event now. Scheduled events, the director and sandbox chaos all come through here. */
+export function fireEvent(s: Sim, e: EventDef): void {
+  fire(s, e);
+}
+
 function fire(s: Sim, e: EventDef): void {
   const dur = 'dur' in e ? (e.dur ?? 0) : 0;
   switch (e.kind) {

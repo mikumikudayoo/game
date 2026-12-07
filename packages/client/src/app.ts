@@ -2,11 +2,19 @@
  * Screen flow: title → level select → play → results, plus settings and the
  * manual as overlays. The title screen runs a live simulation behind the menu.
  */
-import { createGame, type ScenarioDef, type Sim, checkModifiers } from '@entropy/engine';
+import { createGame, type ReplayData, type ScenarioDef, type Sim, checkModifiers, fmtT } from '@entropy/engine';
 import { Renderer, defaultView } from '@entropy/render';
-import { datacenter } from '@entropy/content';
-import { levelNumber, loadLevel } from '@entropy/procgen';
+import { datacenter, lookOf } from '@entropy/content';
+import {
+  dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelNumber, loadLevel, newSeed, previewLevel, resolveScenario,
+  sandboxLevel, weeklyLevel,
+} from '@entropy/procgen';
+import type { SavedReplay } from '@entropy/protocol';
 import { campaignScreen } from './ui/campaign.ts';
+import { capsuleScreen } from './ui/capsules.ts';
+import { modesScreen, type ModesState } from './ui/modes.ts';
+import { modNames, modPicker } from './ui/modpicker.ts';
+import { replaysScreen } from './ui/replays.ts';
 import { audio } from './audio.ts';
 import { GameScreen, type GameConfig, type GameResult, type Mode } from './game.ts';
 import { h, clear, icon } from './ui/dom.ts';
@@ -19,6 +27,9 @@ export class App {
   private overlay: HTMLElement | null = null;
   private screen: HTMLElement | null = null;
   private attract: { sim: Sim; r: Renderer; raf: number } | null = null;
+  /** modifiers chosen for campaign play; kept for the session */
+  private campaignMods: string[] = [];
+  private modesState: ModesState = {};
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
@@ -31,6 +42,11 @@ export class App {
       const id = decodeURIComponent(hash.slice(5));
       const def = this.findScenario(id);
       if (def) return this.play(def, [], 'quick');
+    }
+    if (hash.startsWith('c=')) {
+      // shared challenge link: #c=E1-L42-blind
+      history.replaceState(null, '', location.pathname + location.search);
+      if (decodeChallenge(decodeURIComponent(hash.slice(2))).ok) return this.challenge(decodeURIComponent(hash.slice(2)));
     }
     this.title();
   }
@@ -61,7 +77,7 @@ export class App {
   findScenario(id: string): ScenarioDef | null {
     const n = levelNumber(id);
     if (n !== null && id.startsWith('main:')) return loadLevel(n);
-    return null;
+    return resolveScenario(id)?.def ?? null;
   }
 
   // ------------------------------------------------------------ attract mode
@@ -75,6 +91,8 @@ export class App {
     const st = save().settings;
     view.reducedMotion = st.reducedMotion ?? (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
     view.colorblind = st.colorblind;
+    const look = lookOf(save().capsules);
+    view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle };
     const resize = () => {
       r.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
       r.fitWorld(sim);
@@ -136,8 +154,11 @@ export class App {
         ),
         h('nav', { class: 'menu panel', 'aria-label': 'Main menu' },
           item('play', 'Campaign', '1000 shifts', () => this.levels(), true),
+          item('calendar', 'Modes', 'daily, endless, sandbox', () => this.modes()),
+          item('capsule', 'Locker', s.capsules.tokens ? `${s.capsules.tokens} capsule${s.capsules.tokens > 1 ? 's' : ''} to open` : 'cosmetics', () => this.locker()),
+          item('film', 'Replays', `${s.replays.length} saved`, () => this.replays()),
           item('book', 'Reference manual', 'how it works', () => this.openOverlay(manualScreen(() => this.closeOverlay()))),
-          item('gear', 'Settings', 'sound, access', () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => {}))),
+          item('gear', 'Settings', 'sound, access, profile', () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => { this.stopAttract(); this.startAttract(); }))),
         ),
       ),
     ));
@@ -146,18 +167,93 @@ export class App {
   levels(focus?: number): void {
     this.endGame();
     this.startAttract();
-    this.show(campaignScreen({ back: () => this.title(), play: (n) => this.playLevel(n) }, focus));
+    this.show(campaignScreen({
+      back: () => this.title(),
+      play: (n) => this.playLevel(n),
+      mods: () => this.campaignMods,
+      pickMods: (n) => {
+        const mech = previewLevel(n).mechanics;
+        this.show(modPicker(this.campaignMods, { mechanics: mech, title: `Modifiers · level ${n}` }, (m) => { this.campaignMods = m; this.levels(n); }, () => this.levels(n)));
+      },
+    }, focus));
+  }
+
+  /** Show a notice, let it paint, then do the slow synchronous build. */
+  private prepare(label: string, build: () => void): void {
+    this.show(h('div', { class: 'screen' }, h('div', { class: 'preparing panel', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), label)));
+    // two frames: one to paint the notice, one to be sure it is on screen
+    requestAnimationFrame(() => requestAnimationFrame(build));
   }
 
   /** Build a campaign level (up to a second on a big map), then start it. */
   playLevel(n: number): void {
-    const wait = h('div', { class: 'screen' }, h('div', { class: 'preparing panel', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), `Preparing level ${n}…`));
-    this.show(wait);
-    // two frames: one to paint the notice, one to be sure it is on screen
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const def = loadLevel(n);
-      this.play(def, [], 'campaign');
+    this.prepare(`Preparing level ${n}…`, () => this.play(loadLevel(n), this.campaignMods, 'campaign'));
+  }
+
+  modes(): void {
+    this.endGame();
+    this.startAttract();
+    this.show(modesScreen({
+      back: () => this.title(),
+      daily: (day) => this.prepare('Preparing today\'s shift…', () => { const m = dailyLevel(day); this.play(m.def, m.mods, 'daily'); }),
+      weekly: (wk) => this.prepare('Preparing this week\'s crisis…', () => { const m = weeklyLevel(wk); this.play(m.def, m.mods, 'weekly'); }),
+      endless: (c) => this.prepare('Drawing a new map…', () => this.play(endlessLevel(c, newSeed()), [], 'endless')),
+      sandbox: (c) => this.prepare('Drawing a new map…', () => this.play(sandboxLevel(c, newSeed()), [], 'sandbox')),
+      challenge: (code) => this.challenge(code),
+      makeChallenge: (n, mods) => {
+        this.modesState = { draftLevel: n, draftMods: mods };
+        const mech = previewLevel(n).mechanics;
+        this.show(modPicker(mods, { mechanics: mech, rankedOnly: true, title: `Challenge · level ${n}` }, (m) => {
+          this.modesState = { draftLevel: n, draftMods: m };
+          this.modes();
+        }, () => this.modes()));
+      },
+    }, this.modesState));
+  }
+
+  challenge(code: string): void {
+    const d = decodeChallenge(code);
+    if (!d.ok) return this.modes();
+    this.prepare('Preparing the challenge…', () => {
+      const m = resolveScenario(d.id);
+      if (!m) return this.modes();
+      const mods = [...new Set([...m.mods, ...d.mods])].sort();
+      this.play(m.def, mods, 'challenge');
+    });
+  }
+
+  locker(): void {
+    this.endGame();
+    this.startAttract();
+    this.show(capsuleScreen(() => {
+      // the attract map picks up a newly equipped look
+      this.stopAttract();
+      this.title();
     }));
+  }
+
+  replays(): void {
+    this.endGame();
+    this.startAttract();
+    this.show(replaysScreen(() => this.title(), (r) => this.watch(r)));
+  }
+
+  private watch(r: SavedReplay): void {
+    this.prepare('Loading the replay…', () => {
+      const data = r.data as ReplayData;
+      const m = resolveScenario(r.scenarioId);
+      if (!m || !data?.actions) {
+        this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'alertdialog' },
+          h('h1', null, 'Cannot play this replay'),
+          h('p', null, 'Its level cannot be rebuilt in this version of the game.'),
+          h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', onclick: () => this.replays() }, 'Back')),
+        )));
+        return;
+      }
+      const changed = r.fingerprint !== undefined && r.fingerprint !== defFingerprint(m.def);
+      this.play(m.def, data.mods ?? [], 'replay', { watch: data, onQuit: () => this.replays(), onEnd: () => this.replays() });
+      if (changed) this.game?.notice('This level has changed since the replay was recorded, so events may play out differently.');
+    });
   }
 
   play(def: ScenarioDef, mods: string[], mode: Mode, extra: Partial<GameConfig> = {}): void {
@@ -168,7 +264,7 @@ export class App {
     const cfg: GameConfig = {
       def, mods, mode,
       onEnd: (r) => this.results(r),
-      onQuit: () => this.levels(def.level),
+      onQuit: () => (mode === 'campaign' ? this.levels(def.level) : this.modes()),
       onRestart: () => this.play(def, mods, mode, extra),
       openSettings: () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => this.game?.refresh())),
       openManual: () => this.openOverlay(manualScreen(() => this.closeOverlay())),
@@ -185,11 +281,10 @@ export class App {
   /** Record the result, then show the score breakdown. */
   results(r: GameResult): void {
     const s = save();
-    const rec = record(r.def.id);
     const chk = checkModifiers(r.mods);
-    const prevBest = rec.best;
     const won = r.status === 'won';
-    rec.plays++;
+    const endless = r.def.tags?.includes('endless') ?? false;
+    const shift = r.mode === 'daily' || r.mode === 'weekly';
     s.stats.played++;
     s.stats.playSeconds += r.time;
     s.stats.combos += r.score.combos;
@@ -197,41 +292,91 @@ export class App {
     s.stats.prevented += r.score.prevented;
     let tokens = 0;
     let newBest = false;
-    if (won) {
-      rec.wins++;
-      s.stats.won++;
-      if (r.ranked && r.score.total > rec.best) {
-        rec.best = r.score.total;
-        newBest = prevBest > 0;
+    let stars = 0;
+    const notes: string[] = [];
+    if (endless) {
+      // records per map size, not per random map
+      const key = `endless:${r.def.id.split(':')[1]}`;
+      const rec = record(key);
+      rec.plays++;
+      const prev = rec.bestTime ?? 0;
+      if (r.time > prev) {
+        rec.bestTime = r.time;
+        newBest = prev > 0;
+        // a capsule for every five minutes added to your longest hold
+        tokens += Math.floor(r.time / 300) - Math.floor(prev / 300);
       }
-      if (r.score.stars > rec.stars) {
-        tokens += r.score.stars - rec.stars;
-        rec.stars = r.score.stars;
+      if (r.ranked) rec.best = Math.max(rec.best, r.score.total);
+      s.stats.endlessBest = Math.max(s.stats.endlessBest, r.time);
+    } else {
+      const rec = record(r.def.id);
+      const prevBest = rec.best;
+      rec.plays++;
+      if (won) {
+        rec.wins++;
+        s.stats.won++;
+        // practice runs (unranked modifiers) count as wins but earn one star at most
+        stars = r.ranked ? r.score.stars : Math.min(1, r.score.stars);
+        if (r.ranked && r.score.total > rec.best) {
+          rec.best = r.score.total;
+          newBest = prevBest > 0;
+        }
+        if (stars > rec.stars) {
+          tokens += stars - rec.stars;
+          rec.stars = stars;
+        }
+        if (r.ranked) rec.byMods[chk.key] = Math.max(rec.byMods[chk.key] ?? 0, r.score.total);
+        if (shift) {
+          if (!s.daily[r.def.id]) {
+            tokens += 1;
+            notes.push(`First ${r.mode === 'daily' ? 'daily' : 'weekly'} win: +1 capsule`);
+          }
+          s.daily[r.def.id] = Math.max(s.daily[r.def.id] ?? 0, r.score.total);
+        }
       }
-      if (r.ranked) rec.byMods[chk.key] = Math.max(rec.byMods[chk.key] ?? 0, r.score.total);
     }
     s.capsules.tokens += tokens;
-    s.replays.unshift({ id: `${Date.now().toString(36)}`, scenarioId: r.def.id, title: r.def.title, date: Date.now(), score: r.score.total, status: r.status, data: r.replay });
+    s.replays.unshift({ id: `${Date.now().toString(36)}`, scenarioId: r.def.id, title: r.def.title, date: Date.now(), score: r.score.total, status: r.status, data: r.replay, fingerprint: defFingerprint(r.def) });
     s.replays = s.replays.slice(0, 20);
     commit(true);
 
+    const shareable = r.def.id.startsWith('main:') || r.def.id.startsWith('daily:') || r.def.id.startsWith('weekly:') || r.def.id.startsWith('custom:');
+    const code = shareable && chk.ranked ? encodeChallenge({ id: r.def.id, mods: r.mods }) : null;
+    const copy = code ? h('button', { class: 'btn small', onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        copy!.textContent = 'Copied';
+      } catch {
+        copy!.textContent = 'Select and copy';
+      }
+    } }, 'Copy') : null;
+
     const rows = r.score.parts.map((p) => h('tr', null, h('td', null, p.label), h('td', { class: p.points < 0 ? 'neg' : '' }, p.points.toLocaleString())));
-    const card = h('div', { class: 'results panel', role: 'dialog', 'aria-label': won ? 'Shift survived' : 'Shift lost' },
-      h('h1', { style: `color:${won ? 'var(--ok)' : 'var(--fail)'}` }, won ? 'SHIFT SURVIVED' : 'SHIFT LOST'),
-      h('div', { class: 'why' }, r.reason),
-      won ? h('div', { class: 'stars', 'aria-label': `${r.score.stars} stars` }, '★'.repeat(r.score.stars) + '☆'.repeat(3 - r.score.stars)) : null,
-      h('div', { class: 'big' }, r.score.total.toLocaleString()),
-      r.score.multiplier !== 1 ? h('div', { class: 'note' }, `includes modifier multiplier ×${r.score.multiplier}`) : null,
-      newBest ? h('div', { class: 'pb' }, 'New personal best') : null,
-      !r.ranked ? h('div', { class: 'note' }, 'Practice run: not ranked') : null,
+    const heading = endless ? 'TRUST GONE' : won ? 'SHIFT SURVIVED' : 'SHIFT LOST';
+    const color = endless ? 'var(--warn)' : won ? 'var(--ok)' : 'var(--fail)';
+    const campaign = r.mode === 'campaign';
+    const card = h('div', { class: 'results panel', role: 'dialog', 'aria-label': heading },
+      h('h1', { style: `color:${color}` }, heading),
+      h('div', { class: 'why' }, endless ? `You held the grid for ${fmtT(r.time)}.` : r.reason),
+      won ? h('div', { class: 'stars', 'aria-label': `${stars} stars` }, '★'.repeat(stars) + '☆'.repeat(3 - stars)) : null,
+      h('div', { class: 'big' }, endless ? fmtT(r.time) : r.score.total.toLocaleString()),
+      endless ? h('div', { class: 'note' }, `${r.score.total.toLocaleString()} points`) : null,
+      r.score.multiplier !== 1 ? h('div', { class: 'note' }, `includes modifier multiplier ×${r.score.multiplier} (${modNames(r.mods)})`) : null,
+      newBest ? h('div', { class: 'pb' }, endless ? 'Longest hold yet' : 'New personal best') : null,
+      !r.ranked ? h('div', { class: 'note' }, 'Practice run: counts as a win, one star at most, no best score') : null,
       h('table', null, h('tbody', null, ...rows)),
       h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · diagnosis ${Math.round(r.score.diagnostic * 100)}% · best chain ×${r.score.bestCombo} · ${r.score.prevented} failures prevented`),
-      tokens ? h('p', null, `+${tokens} recovery capsule token${tokens > 1 ? 's' : ''}`) : null,
+      ...notes.map((n) => h('p', null, n)),
+      tokens ? h('p', null, `+${tokens} recovery capsule${tokens > 1 ? 's' : ''} in the locker`) : null,
+      code ? h('div', { class: 'code-row' }, h('small', null, 'Challenge a friend:'), h('code', { class: 'code' }, code), copy) : null,
       h('div', { class: 'row-buttons', style: 'margin-top:14px' },
-        h('button', { class: 'btn', onclick: () => this.levels(r.def.level) }, 'Campaign'),
-        won && r.def.id.startsWith('main:') && r.def.level ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
-        h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay }) }, icon('film'), 'Watch replay'),
-        h('button', { class: `btn${won ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode) }, icon('reboot'), won ? 'Replay' : 'Retry'),
+        campaign
+          ? h('button', { class: 'btn', onclick: () => this.levels(r.def.level) }, 'Campaign')
+          : h('button', { class: 'btn', onclick: () => this.modes() }, 'Modes'),
+        campaign && won && r.def.level ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
+        endless ? h('button', { class: 'btn primary', onclick: () => this.prepare('Drawing a new map…', () => this.play(endlessLevel(Number(r.def.id.split(':')[1]), newSeed()), [], 'endless')) }, icon('infinity'), 'New map') : null,
+        h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay, onQuit: () => this.results(r), onEnd: () => this.results(r) }) }, icon('film'), 'Watch replay'),
+        h('button', { class: `btn${won || endless ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode) }, icon('reboot'), endless ? 'Same map' : won ? 'Replay' : 'Retry'),
       ),
     );
     this.endGame();

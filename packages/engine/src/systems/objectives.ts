@@ -184,7 +184,8 @@ export function objectiveSystem(s: Sim): void {
   // income
   s.budget += dt * served * 0.06 * s.params.incomeMult;
 
-  if (s.trust <= 0) {
+  if (s.trust <= 0 && s.params.sandbox) s.trust = 0;
+  else if (s.trust <= 0) {
     s.status = 'lost';
     s.endReason = 'Public trust collapsed.';
     s.emit({ type: 'lost', text: s.endReason });

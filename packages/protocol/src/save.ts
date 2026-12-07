@@ -77,6 +77,8 @@ export interface SavedReplay {
   status: string;
   /** ReplayData JSON */
   data: unknown;
+  /** fingerprint of the level as it was built, to notice a level that changed since */
+  fingerprint?: number;
 }
 
 export interface SaveData {

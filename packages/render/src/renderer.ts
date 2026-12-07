@@ -54,13 +54,27 @@ export interface ViewState {
   status: { node(i: number): Status; link(j: number): Status } | null;
   /** hide off-screen incident arrows (Tunnel Vision) */
   noEdgeMarkers: boolean;
+  /** cosmetic choices: never used for anything that carries meaning */
+  look: Look;
+}
+
+export interface Look {
+  crewColor: string;
+  crewShape: string;
+  backdrop: string;
+  backdropTint: string;
+  particle: string;
+}
+
+export function defaultLook(): Look {
+  return { crewColor: '#ffffff', crewShape: 'diamond', backdrop: 'dots', backdropTint: '', particle: 'square' };
 }
 
 export function defaultView(): ViewState {
   return {
     selected: NONE, hover: NONE, trace: null, pings: [], cursors: [], ghost: null, drag: null,
     hints: 'full', reducedMotion: false, colorblind: false, staleHidden: false, textScale: 1, spotlight: NONE,
-    status: null, noEdgeMarkers: false,
+    status: null, noEdgeMarkers: false, look: defaultLook(),
   };
 }
 
@@ -137,6 +151,49 @@ export class Renderer {
     return g;
   }
 
+  /** One flow particle; (dx, dy) points from the far end back to the near end of the link. */
+  private particle(style: string, x: number, y: number, d: number, dx: number, dy: number, reverse: boolean): void {
+    const ctx = this.ctx;
+    if (style === 'square') {
+      ctx.fillRect(x - d / 2, y - d / 2, d, d);
+      return;
+    }
+    if (style === 'round') {
+      ctx.beginPath();
+      ctx.arc(x, y, d * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    // unit vector pointing backwards along the direction of travel
+    const ux = ((reverse ? -dx : dx) / len) * d;
+    const uy = ((reverse ? -dy : dy) / len) * d;
+    if (style === 'streak') {
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = d * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + ux * 3, y + uy * 3);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (style === 'spark') {
+      ctx.fillRect(x - d, y - d * 0.2, d * 2, d * 0.4);
+      ctx.fillRect(x - d * 0.2, y - d, d * 0.4, d * 2);
+      return;
+    }
+    // comet: a head and a fading tail
+    const a = ctx.globalAlpha;
+    for (let k = 0; k < 4; k++) {
+      ctx.globalAlpha = a * (1 - k * 0.25);
+      const r = d * (0.7 - k * 0.12);
+      ctx.fillRect(x + ux * k * 1.1 - r / 2, y + uy * k * 1.1 - r / 2, r, r);
+    }
+    ctx.globalAlpha = a;
+  }
+
   private drawGlow(x: number, y: number, r: number, color: string, a = 1): void {
     const ctx = this.ctx;
     ctx.globalAlpha = a;
@@ -179,7 +236,7 @@ export class Renderer {
     this.fx.update(frameDt);
     this.classify(sim, view);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.background(sim, now);
+    this.background(sim, now, view.look);
     ctx.save();
     if (this.fx.shake > 0 && !view.reducedMotion) ctx.translate((Math.random() - 0.5) * this.fx.shake, (Math.random() - 0.5) * this.fx.shake);
     ctx.translate(cam.w / 2, cam.h / 2);
@@ -204,24 +261,60 @@ export class Renderer {
 
   // ---------------------------------------------------------------- layers
 
-  private background(sim: Sim, now: number): void {
+  private background(sim: Sim, now: number, look: Look): void {
     const ctx = this.ctx;
     const cam = this.camera;
     // slow day/night tint: deeper blue at night
     const hour = sim.hour();
     const night = hour < 6 || hour > 20 ? 1 : hour < 8 ? (8 - hour) / 2 : hour > 18 ? (hour - 18) / 2 : 0;
-    ctx.fillStyle = mix(this.pal.bg, '#020309', night * 0.7);
+    ctx.fillStyle = mix(look.backdropTint || this.pal.bg, '#020309', night * 0.7);
     ctx.fillRect(0, 0, cam.w, cam.h);
-    // dot grid in world space, faded at low zoom
+    if (look.backdrop === 'none') return;
+    // pattern in world space, coarser at low zoom
     const step = cam.zoom < 0.4 ? 200 : cam.zoom < 1 ? 100 : 50;
     const [x0, y0] = cam.toWorld(0, 0);
     const [x1, y1] = cam.toWorld(cam.w, cam.h);
     ctx.fillStyle = this.pal.grid;
+    ctx.strokeStyle = this.pal.grid;
+    ctx.lineWidth = 1;
     const s = Math.max(1, 1.6 * Math.min(1.5, cam.zoom));
+    if (look.backdrop === 'lines') {
+      ctx.beginPath();
+      for (let gx = Math.floor(x0 / step) * step; gx <= x1; gx += step) {
+        const [sx] = cam.toScreen(gx, 0);
+        ctx.moveTo(Math.round(sx) + 0.5, 0);
+        ctx.lineTo(Math.round(sx) + 0.5, cam.h);
+      }
+      for (let gy = Math.floor(y0 / step) * step; gy <= y1; gy += step) {
+        const [, sy] = cam.toScreen(0, gy);
+        ctx.moveTo(0, Math.round(sy) + 0.5);
+        ctx.lineTo(cam.w, Math.round(sy) + 0.5);
+      }
+      ctx.stroke();
+      return;
+    }
+    if (look.backdrop === 'rings') {
+      // contour rings around each region's centre
+      ctx.beginPath();
+      for (const r of sim.def.regions) {
+        const [cx, cy] = cam.toScreen(r.x + r.w / 2, r.y + r.h / 2);
+        for (let k = 1; k <= 8; k++) {
+          const rr = k * 90 * cam.zoom;
+          ctx.moveTo(cx + rr, cy);
+          ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        }
+      }
+      ctx.stroke();
+      return;
+    }
+    const cross = look.backdrop === 'cross';
     for (let gx = Math.floor(x0 / step) * step; gx <= x1; gx += step) {
       for (let gy = Math.floor(y0 / step) * step; gy <= y1; gy += step) {
         const [sx, sy] = cam.toScreen(gx, gy);
-        ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
+        if (cross) {
+          ctx.fillRect(sx - s * 2, sy - 0.5, s * 4, 1);
+          ctx.fillRect(sx - 0.5, sy - s * 2, 1, s * 4);
+        } else ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
       }
     }
     void now;
@@ -367,7 +460,7 @@ export class Renderer {
           const px = curve ? q * q * A.x + 2 * q * p * cx + p * p * B.x : A.x + (B.x - A.x) * p;
           const py = curve ? q * q * A.y + 2 * q * p * cy + p * p * B.y : A.y + (B.y - A.y) * p;
           ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, l.util + 0.2);
-          ctx.fillRect(px - dot / 2, py - dot / 2, dot, dot);
+          this.particle(view.look.particle, px, py, dot, A.x - B.x, A.y - B.y, (k.medium === 'data' && i % 2 === 1) !== (dir < 0));
         }
         ctx.globalAlpha = 1;
       }
@@ -637,16 +730,16 @@ export class Renderer {
         x += Math.cos(ang) * 26;
         y += Math.sin(ang) * 26;
       }
-      const color = idle ? '#c8d6ff' : '#ffffff';
+      const color = idle ? mix(view.look.crewColor, '#8090b0', 0.3) : view.look.crewColor;
       this.drawGlow(x, y, s * 3, color, idle ? 0.4 : 0.8);
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(Math.PI / 4);
       ctx.fillStyle = idle ? this.pal.bg2 : color;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.5 / Math.sqrt(z);
-      ctx.fillRect(-s / 2, -s / 2, s, s);
-      ctx.strokeRect(-s / 2, -s / 2, s, s);
+      crewShape(ctx, view.look.crewShape, s);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
       if (c.mode === CrewMode.Travel && !view.reducedMotion) {
         const p = sim.refPos(c.target);
@@ -923,3 +1016,33 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+/** Path for a crew marker of size s centred on the origin. */
+function crewShape(ctx: CanvasRenderingContext2D, shape: string, s: number): void {
+  ctx.beginPath();
+  const poly = (k: number, r: number, rot: number, inner = 0) => {
+    const pts = inner ? k * 2 : k;
+    for (let i = 0; i < pts; i++) {
+      const rr = inner && i % 2 ? inner : r;
+      const a = rot + (i * Math.PI * 2) / pts;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  };
+  switch (shape) {
+    case 'circle':
+      ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
+      return;
+    case 'triangle':
+      poly(3, s * 0.75, -Math.PI / 2);
+      return;
+    case 'hex':
+      poly(6, s * 0.65, 0);
+      return;
+    case 'star':
+      poly(5, s * 0.85, -Math.PI / 2, s * 0.38);
+      return;
+    default:
+      poly(4, s * 0.71, 0);
+  }
+}

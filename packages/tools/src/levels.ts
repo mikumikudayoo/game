@@ -8,18 +8,22 @@
  *   bun packages/tools/src/levels.ts bot 42 | file.json        run the reference controller
  *   bun packages/tools/src/levels.ts export 1-20 --id my-pack --name "My pack" [--out pack.json]
  *   bun packages/tools/src/levels.ts import pack.json          validate a community pack
+ *   bun packages/tools/src/levels.ts modes [--days 30] [--weeks 8] [--start 2026-12-07]
+ *                                                     run the reference controller on upcoming
+ *                                                     daily and weekly shifts, with their twists
  *
  * Everything here works on plain data; nothing in a level or pack is executed.
  */
 import { registry, type ScenarioDef } from '@entropy/engine';
-import { CASUAL, exportPack, loadLevel, loadPack, runBot, validateQuiet } from '@entropy/procgen';
+import { CASUAL, dailyLevel, dayKey, exportPack, loadLevel, loadPack, type ModeLevel, runBot, validateQuiet, weekKey, weeklyLevel } from '@entropy/procgen';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [cmd, target, ...rest] = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
-  const k = rest.indexOf(`--${name}`);
-  return k >= 0 ? rest[k + 1] : undefined;
+  const argv = [target, ...rest];
+  const k = argv.indexOf(`--${name}`);
+  return k >= 0 ? argv[k + 1] : undefined;
 };
 
 function range(spec: string | undefined): number[] {
@@ -137,8 +141,34 @@ async function main(): Promise<void> {
       process.exitCode = rep.ok ? 0 : 1;
       return;
     }
+    case 'modes': {
+      const start = new Date(`${opt('start') ?? dayKey()}T12:00:00Z`);
+      const days = Number(opt('days') ?? 30);
+      const weeks = Number(opt('weeks') ?? 8);
+      let bad = 0;
+      const check = (label: string, m: ModeLevel) => {
+        const t0 = performance.now();
+        const q = validateQuiet(m.def);
+        const e = runBot(m.def, { mods: m.mods });
+        const idle = runBot(m.def, { mods: m.mods, apm: 0 });
+        const ok = q.ok && e.status === 'won';
+        if (!ok) bad++;
+        console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} n=${m.def.level} [${m.mods.join(',')}] expert=${e.status}/${e.trust} up${e.uptime} idle=${idle.status} quiet=${q.ok ? 'ok' : q.errors.join(';')} ${Math.round(performance.now() - t0)}ms`);
+      };
+      for (let k = 0; k < days; k++) {
+        const d = dayKey(new Date(start.getTime() + k * 86400000));
+        check(`daily:${d}`, dailyLevel(d));
+      }
+      for (let k = 0; k < weeks; k++) {
+        const w = weekKey(new Date(start.getTime() + k * 7 * 86400000));
+        check(`weekly:${w}`, weeklyLevel(w));
+      }
+      console.log(`${days + weeks - bad}/${days + weeks} winnable by the reference controller`);
+      process.exitCode = bad ? 1 : 0;
+      return;
+    }
     default:
-      console.log('usage: levels.ts <generate|preview|validate|bot|export|import> <level|range|file> [--out path]');
+      console.log('usage: levels.ts <generate|preview|validate|bot|export|import|modes> <level|range|file> [--out path]');
       process.exitCode = cmd ? 1 : 0;
   }
 }

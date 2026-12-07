@@ -9,10 +9,15 @@ import { CHAPTERS, type ChapterDef, chapterOf, levelId, MAIN, nextLevel, preview
 import { audio } from '../audio.ts';
 import { save } from '../store.ts';
 import { clear, h, icon } from './dom.ts';
+import { checkModifiers } from '@entropy/engine';
+import { modNames } from './modpicker.ts';
 
 export interface CampaignCallbacks {
   back(): void;
   play(n: number): void;
+  /** modifiers currently chosen for campaign play */
+  mods(): string[];
+  pickMods(n: number): void;
 }
 
 const KIND_MARK: Record<string, string> = { intro: '◆', milestone: '▲', crisis: '✕', finale: '◎', normal: '' };
@@ -126,7 +131,15 @@ export function campaignScreen(cb: CampaignCallbacks, focus?: number): HTMLEleme
     }, 0);
     if (rec?.plays) card.append(h('p', { class: 'note' }, `Played ${rec.plays}× · won ${rec.wins}× · best ${rec.best.toLocaleString()}`));
     if (isOpen) {
-      card.append(h('button', { class: 'btn primary play', onclick: () => { audio.click(); cb.play(n); } }, icon('play'), rec?.wins ? 'Play again' : 'Start shift'));
+      const mods = cb.mods();
+      const chk = checkModifiers(mods);
+      card.append(
+        h('button', { class: 'btn mods-btn', onclick: () => { audio.click(); cb.pickMods(n); } },
+          h('span', null, 'Modifiers'),
+          h('small', null, mods.length ? `${modNames(mods)} · ×${chk.mult}${chk.ranked ? '' : ' · practice'}` : 'none'),
+        ),
+        h('button', { class: 'btn primary play', onclick: () => { audio.click(); cb.play(n); } }, icon('play'), rec?.wins ? 'Play again' : 'Start shift'),
+      );
     } else {
       card.append(h('p', { class: 'locked-why' }, lockReason(n)));
     }

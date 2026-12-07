@@ -65,6 +65,8 @@ export interface SimParams {
   electionTime: number;
   /** auto-restart crashed processes after seconds (0 = off) */
   supervisorDelay: number;
+  /** sandbox: trust cannot end the run, and the player may inject events */
+  sandbox: boolean;
 }
 
 export function defaultParams(): SimParams {
@@ -102,5 +104,6 @@ export function defaultParams(): SimParams {
     healthInterval: 2,
     electionTime: 3,
     supervisorDelay: 0,
+    sandbox: false,
   };
 }

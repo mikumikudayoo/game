@@ -12,8 +12,9 @@
  */
 import {
   type Action, checkModifiers, computeScore, createGame, LINK_BASE, NONE, type Ref, type ReplayData, type ScenarioDef,
-  type ScoreBreakdown, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus,
+  type ScoreBreakdown, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus, modifier,
 } from '@entropy/engine';
+import { lookOf } from '@entropy/content';
 import { Renderer, defaultView, type ViewState } from '@entropy/render';
 import { audio } from './audio.ts';
 import { LocalDriver, type Driver } from './driver.ts';
@@ -27,7 +28,7 @@ import { h, icon } from './ui/dom.ts';
 import { save } from './store.ts';
 import { StatusDelay } from './delay.ts';
 
-export type Mode = 'campaign' | 'quick' | 'endless' | 'sandbox' | 'daily' | 'challenge' | 'replay' | 'coop' | 'versus';
+export type Mode = 'campaign' | 'quick' | 'endless' | 'sandbox' | 'daily' | 'weekly' | 'challenge' | 'replay' | 'coop' | 'versus';
 
 export interface GameResult {
   status: 'won' | 'lost';
@@ -211,6 +212,8 @@ export class GameScreen {
     this.view.reducedMotion = st.reducedMotion ?? sysReduced;
     this.view.colorblind = st.colorblind;
     this.view.textScale = st.textScale;
+    const look = lookOf(save().capsules);
+    this.view.look = { crewColor: look.crewColor, crewShape: look.crewShape, backdrop: look.backdrop, backdropTint: st.colorblind ? '' : look.backdropTint, particle: look.particle };
     const forced = this.sim.params.hintOverride;
     const base = st.hints === 'auto' ? this.sim.def.hints : st.hints;
     this.view.hints = forced === 2 ? 'none' : forced === 1 ? 'partial' : base;
@@ -248,8 +251,10 @@ export class GameScreen {
         h('div', { class: 'meta' }, def.level ? `Level ${def.level}${def.chapter ? ` · Chapter ${def.chapter}` : ''}` : this.cfg.mode),
         h('h1', null, def.title),
         h('p', { class: 'brief' }, def.brief),
-        h('ul', { class: 'obj' }, ...this.sim.objectives.map((o) => h('li', null, o.label))),
-        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.map((m) => h('span', { class: 'chip hot' }, m)), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
+        h('ul', { class: 'obj' }, ...(this.sim.objectives.length
+          ? this.sim.objectives.map((o) => h('li', null, o.label))
+          : [h('li', null, this.sim.params.sandbox ? 'Select anything to fix it or to break it on purpose' : 'Keep public trust above zero for as long as you can')])),
+        this.cfg.mods.length ? h('div', { class: 'mods' }, ...this.cfg.mods.map((m) => h('span', { class: 'chip hot', title: modifier(m).desc }, modifier(m).name)), h('span', { class: 'chip' }, `score ×${chk.mult}`)) : null,
         ...chk.warnings.map((w) => h('p', { class: 'note' }, w)),
         h('div', { class: 'row-buttons' },
           h('button', { class: 'btn', onclick: () => this.cfg.onQuit() }, icon('back'), 'Back'),
@@ -648,6 +653,11 @@ export class GameScreen {
     this.menuEl?.remove();
     this.menuEl = null;
     this.applySettings();
+  }
+
+  /** A message for the player that is not about the simulation (e.g. a stale replay). */
+  notice(text: string): void {
+    this.hud.toast(text, 'warn', 7000);
   }
 
   /** Called by the app when an overlay (settings, manual) closes. */
