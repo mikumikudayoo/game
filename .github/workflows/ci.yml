@@ -1,8 +1,13 @@
 name: CI
 
 on:
+  workflow_call:
   push:
+    branches: ['**']
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -43,3 +48,16 @@ jobs:
           bun packages/testkit/src/pwa-install.ts
           bun packages/testkit/src/community-e2e.ts
           bun packages/testkit/src/mobile-ui.ts
+
+      - name: Generate and replay a paced finale win through the touch controls
+        shell: bash
+        run: |
+          mkdir -p finale-evidence
+          bun packages/tools/src/finale-witness.ts --out finale-evidence | tee finale-evidence/generator.json
+          bun packages/tools/src/finale-witness.ts --replay finale-evidence/level-1000-paced.replay.json | tee finale-evidence/replay-check.json
+          bun packages/testkit/src/finale-witness-e2e.ts finale-evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finale-witness
+          path: finale-evidence/
+          if-no-files-found: error

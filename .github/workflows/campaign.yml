@@ -1,12 +1,21 @@
 name: Campaign qualification
 on:
+  workflow_call:
+    inputs:
+      qualify_release:
+        description: Run all shipped campaign and dated shifts for the calling release
+        type: boolean
+        required: true
   workflow_dispatch:
   push:
     branches: [codex/entropy-release]
 
+permissions:
+  contents: read
+
 jobs:
   campaign:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[validate campaign]')
+    if: inputs.qualify_release || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[validate campaign]')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,8 +41,40 @@ jobs:
           path: campaign-*.jsonl
           if-no-files-found: error
 
+  dated:
+    if: inputs.qualify_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Check the shipped daily and weekly definitions with all three controllers
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          keys=$(bun -e '
+            import data from "./packages/procgen/data/modes.validation.json";
+            const days = Object.keys(data.daily).sort(), weeks = Object.keys(data.weekly).sort();
+            if (days.length < 400 || weeks.length < 60) throw new Error("Dated challenge archive is incomplete");
+            console.log([...days, ...weeks].filter((_, i) => i % 10 === Number(process.env.SHARD) - 1).join(","));
+          ')
+          bun run tools modes --keys "$keys" --report "modes-$SHARD.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dated-${{ matrix.shard }}
+          path: modes-${{ matrix.shard }}.jsonl
+          if-no-files-found: error
+
   tune:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[tune levels]')
+    if: github.event_name == 'push' && github.ref_type == 'branch' && contains(github.event.head_commit.message, '[tune levels]')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

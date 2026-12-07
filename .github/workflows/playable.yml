@@ -7,6 +7,14 @@ permissions:
   contents: read
 
 jobs:
+  qa:
+    uses: ./.github/workflows/ci.yml
+
+  qualification:
+    uses: ./.github/workflows/campaign.yml
+    with:
+      qualify_release: true
+
   android:
     uses: ./.github/workflows/android.yml
 
@@ -49,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [web, android, recordings]
+    needs: [qa, qualification, web, android, recordings]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,19 +66,60 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Publish APK, browser build, gameplay and replay evidence
+      - name: Assemble tested builds and qualification evidence
+        shell: bash
+        run: |
+          mkdir -p deliverables evidence/{campaign,dated,android/device-test,finale,recordings}
+          git rev-parse HEAD > evidence/commit.txt
+          cp artifacts/entropy-development-apk/android/app/build/outputs/apk/debug/app-debug.apk deliverables/ENTROPY-development.apk
+          cp artifacts/web/ENTROPY-web.zip deliverables/
+          cp artifacts/entropy-development-apk/{android-package.txt,android-sha256.txt} evidence/android/
+          test -n "$(find artifacts/android-device-test -name '*.html' -print -quit)"
+          cp -R artifacts/android-device-test/. evidence/android/device-test/
+          cp artifacts/finale-witness/{generator.json,replay-check.json,level-1000-paced.{replay,proof,browser}.json} evidence/finale/
+          for shard in {1..10}; do
+            cp "artifacts/campaign-$shard/campaign-$shard.jsonl" evidence/campaign/
+            cp "artifacts/dated-$shard/modes-$shard.jsonl" evidence/dated/
+          done
+          cp artifacts/recordings-*/*.mp4 deliverables/
+          cp artifacts/recordings-*/*.png artifacts/recordings-*/*.json evidence/recordings/
+          for level in 1 100 250 500 750 950 1000 1000-extreme; do
+            test -s "deliverables/level-$level.mp4"
+            for file in ".json" ".replay.json" "-map.png" "-action.png" "-result.png"; do
+              test -s "evidence/recordings/level-$level$file"
+            done
+          done
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+
+          def read(name):
+              return json.loads(Path(name).read_text())
+
+          def require_coverage(directory, field, expected):
+              rows = [json.loads(line) for f in Path("evidence", directory).glob("*.jsonl")
+                      for line in f.read_text().splitlines() if line.strip()]
+              actual = [str(row[field]) for row in rows]
+              if set(actual) != set(expected) or len(actual) != len(expected):
+                  raise SystemExit(f"{directory}: missing, repeated, or unexpected scenarios")
+              for row in rows:
+                  if (row["problems"] or row["expert"]["status"] != "won" or
+                      row["idle"]["status"] != "lost" or row["idle"]["actions"] != 0 or
+                      row["casual"]["status"] not in ("won", "lost")):
+                      raise SystemExit(f"{directory}: unqualified scenario {row[field]}")
+
+          require_coverage("campaign", "n", read("packages/procgen/data/main.validation.json")["levels"])
+          modes = read("packages/procgen/data/modes.validation.json")
+          require_coverage("dated", "key", list(modes["daily"]) + list(modes["weekly"]))
+          PYTHON
+          (cd evidence && zip -qr ../deliverables/ENTROPY-screenshots-and-replays.zip .)
+          (cd deliverables && sha256sum ./*.apk ./*.zip ./*.mp4 > SHA256SUMS.txt)
+      - name: Publish the verified tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p deliverables evidence
-          cp artifacts/entropy-development-apk/android/app/build/outputs/apk/debug/app-debug.apk deliverables/ENTROPY-development.apk
-          cp artifacts/web/ENTROPY-web.zip deliverables/
-          cp artifacts/recordings-*/*.mp4 deliverables/
-          cp artifacts/recordings-*/*.png artifacts/recordings-*/*.json evidence/
-          cp artifacts/entropy-development-apk/android-package.txt evidence/
-          test "$(find deliverables -name '*.mp4' | wc -l)" -eq 8
-          (cd evidence && zip -q ../deliverables/ENTROPY-screenshots-and-replays.zip ./*)
-          (cd deliverables && sha256sum ./*.apk ./*.zip ./*.mp4 > SHA256SUMS.txt)
+          git fetch --quiet --no-tags origin "refs/tags/$GITHUB_REF_NAME"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "ENTROPY · Playable development build ${GITHUB_REF_NAME}" \
             --notes-file docs/RELEASE-NOTES.md deliverables/*
