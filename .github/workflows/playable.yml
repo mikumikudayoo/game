@@ -47,7 +47,23 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bunx --no-install playwright install --with-deps chromium
-      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Prepare the H.264 recording encoder
+        shell: bash
+        run: |
+          if command -v ffmpeg && ffmpeg -hide_banner -encoders 2>/dev/null | grep -w libx264 >/dev/null; then
+            exit 0
+          fi
+          # ImageIO distributes FFmpeg in its Linux wheel. Verify the wheel before extracting the binary.
+          encoder_dir="$RUNNER_TEMP/entropy-encoder"
+          mkdir -p "$encoder_dir"
+          cd "$encoder_dir"
+          curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 90 \
+            -o encoder.whl https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl
+          echo "c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282  encoder.whl" | sha256sum --check
+          unzip -p encoder.whl imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v7.0.2 > ffmpeg
+          chmod +x ffmpeg
+          ./ffmpeg -hide_banner -encoders 2>/dev/null | grep -w libx264 >/dev/null
+          echo "$encoder_dir" >> "$GITHUB_PATH"
       - run: bun run build
       - run: bun packages/tools/src/record-gameplay.ts --levels "${{ matrix.levels }}" --out recordings
       - uses: actions/upload-artifact@v4
