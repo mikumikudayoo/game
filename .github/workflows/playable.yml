@@ -74,8 +74,13 @@ jobs:
           cp artifacts/entropy-development-apk/android/app/build/outputs/apk/debug/app-debug.apk deliverables/ENTROPY-development.apk
           cp artifacts/web/ENTROPY-web.zip deliverables/
           cp artifacts/entropy-development-apk/{android-package.txt,android-sha256.txt} evidence/android/
-          test -n "$(find artifacts/android-device-test -name '*.html' -print -quit)"
-          cp -R artifacts/android-device-test/. evidence/android/device-test/
+          cp artifacts/android-device-test/{instrumentation.txt,installed-apk-sha256.txt} evidence/android/device-test/
+          instrumentation=evidence/android/device-test/instrumentation.txt
+          grep -Fxq 'INSTRUMENTATION_STATUS: class=app.entropy.game.LaunchTest' "$instrumentation"
+          grep -Fxq 'INSTRUMENTATION_STATUS: test=startCampaignShift' "$instrumentation"
+          grep -Fxq 'OK (1 test)' "$instrumentation"
+          grep -Fxq 'INSTRUMENTATION_CODE: -1' "$instrumentation"
+          (cd deliverables && sha256sum ENTROPY-development.apk) | cmp - evidence/android/device-test/installed-apk-sha256.txt
           cp artifacts/finale-witness/{generator.json,replay-check.json,level-1000-paced.{replay,proof,browser}.json} evidence/finale/
           for shard in {1..10}; do
             cp "artifacts/campaign-$shard/campaign-$shard.jsonl" evidence/campaign/
