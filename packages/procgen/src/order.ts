@@ -35,6 +35,7 @@ export const EVENT_MECHANICS: Record<EventDef['kind'], string[]> = {
 export const OBJECTIVE_MECHANICS: Record<ObjectiveDef['kind'], string[]> = {
   uptime: ['basics'],
   restore: ['basics'],
+  recover: ['basics'],
   budget: ['basics'],
   noRootLoss: ['basics'],
   protect: ['priority'],

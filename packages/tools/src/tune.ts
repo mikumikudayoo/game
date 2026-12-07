@@ -15,6 +15,7 @@
  */
 import { generateLevel, GEN_VERSION, type LevelTuning, loadLevel, MAIN_LEVELS, runBot, validateQuiet, type ValidationData, levelEntry } from '@entropy/procgen';
 import { join } from 'node:path';
+import { writeFileSync, renameSync } from 'node:fs';
 
 const DATA = join(import.meta.dir, '../../procgen/data/main.validation.json');
 
@@ -42,7 +43,8 @@ function tuneLevel(n: number): Outcome {
   if (entry.source.type === 'handcrafted') {
     const def = loadLevel(n);
     const e = runBot(def);
-    return { n, t: { par: round(e.uptime), ok: e.status === 'won' }, note: `handcrafted expert=${e.status}`, ms: performance.now() - t0 };
+    const idle = runBot(def, { apm: 0 });
+    return { n, t: { par: round(e.uptime), ok: e.status === 'won' && idle.status === 'lost' }, note: `handcrafted expert=${e.status} idle=${idle.status}`, ms: performance.now() - t0 };
   }
   let fallback: { t: LevelTuning; note: string } | null = null;
   for (let a = 0; a < ATTEMPTS; a++) {
@@ -94,7 +96,7 @@ async function main(): Promise<void> {
   if (flag('worker')) {
     for (let n = from; n <= to; n++) {
       const o = tuneLevel(n);
-      process.stdout.write(`${JSON.stringify(o)}\n`);
+      console.log(JSON.stringify(o));
     }
     return;
   }
@@ -105,26 +107,27 @@ async function main(): Promise<void> {
     data.levels = {};
   }
   const todo: number[] = [];
-  for (let n = from; n <= to; n++) if (!flag('missing') || !data.levels[String(n)]) todo.push(n);
+  for (let n = from; n <= to; n++) if ((!flag('missing') || !data.levels[String(n)]) && (!flag('failed') || !data.levels[String(n)]?.ok)) todo.push(n);
   // interleave so every job gets a mix of small and large levels
   const chunks: number[][] = Array.from({ length: jobs }, () => []);
   todo.forEach((n, k) => chunks[k % jobs]!.push(n));
   const t0 = performance.now();
   let done = 0;
   let accepted = 0;
-  const save = async () => {
+  const save = () => {
     data.checkedAt = new Date().toISOString();
     const sorted: Record<string, LevelTuning> = {};
     for (const k of Object.keys(data.levels).sort((a, b) => Number(a) - Number(b))) sorted[k] = data.levels[k]!;
     data.levels = sorted;
-    await Bun.write(DATA, `${JSON.stringify(data, null, 1)}\n`);
+    writeFileSync(`${DATA}.${process.pid}.tmp`, `${JSON.stringify(data, null, 1)}\n`);
+    renameSync(`${DATA}.${process.pid}.tmp`, DATA);
   };
   await Promise.all(
     chunks.map(async (list) => {
       for (const n of list) {
-        const proc = Bun.spawn(['bun', import.meta.path, '--worker', '--from', String(n), '--to', String(n)], { stdout: 'pipe', stderr: 'inherit' });
+        const proc = Bun.spawn([process.execPath, import.meta.path, '--worker', '--from', String(n), '--to', String(n)], { stdout: 'pipe', stderr: 'inherit' });
         const out = await new Response(proc.stdout).text();
-        await proc.exited;
+        if (await proc.exited !== 0 || !out.trim()) throw new Error(`No tuning result for level ${n}`);
         for (const line of out.split('\n')) {
           if (!line.trim()) continue;
           const o = JSON.parse(line) as Outcome;
@@ -138,6 +141,7 @@ async function main(): Promise<void> {
     }),
   );
   await save();
+  if (accepted !== done) process.exitCode = 1;
   console.log(`tuned ${done} level(s) in ${Math.round((performance.now() - t0) / 1000)}s; ${accepted} accepted, ${done - accepted} soft`);
 }
 

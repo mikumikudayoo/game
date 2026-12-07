@@ -64,5 +64,6 @@ export function timeLesson() {
   b.event({ t: 100, kind: 'cut', link: 'line-d3' });
   b.event({ t: 102, kind: 'damage', node: 'ntp', amount: 1 });
   b.objective({ kind: 'uptime', target: 0.8 });
+  b.objective({ kind: 'recover', target: 'ntp', condition: 'online', after: 12, label: 'Bring the time server back online' });
   return b.build();
 }

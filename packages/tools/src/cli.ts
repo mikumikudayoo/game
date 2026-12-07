@@ -9,8 +9,10 @@
  * campaign levels (structure, quiet run, introduction order, reference bot)
  * across worker processes.
  */
-import { checkIntroOrder, loadLevel, MAIN_LEVELS, runBot, validateQuiet } from '@entropy/procgen';
+import { CASUAL, checkIntroOrder, loadLevel, MAIN_LEVELS, runBot, validateQuiet } from '@entropy/procgen';
 import { join } from 'node:path';
+import { createWriteStream } from 'node:fs';
+import { finished } from 'node:stream/promises';
 
 const here = import.meta.dir;
 
@@ -42,61 +44,76 @@ function opt(name: string, d: number): number {
   return k >= 0 ? Number(rest[k + 1]) : d;
 }
 
-interface Failure {
+interface CampaignCheck {
   n: number;
   problems: string[];
+  expert?: ReturnType<typeof runBot>;
+  casual?: ReturnType<typeof runBot>;
+  idle?: ReturnType<typeof runBot>;
 }
 
-function checkLevel(n: number): Failure {
-  const problems: string[] = [];
+function checkLevel(n: number): CampaignCheck {
+  const result: CampaignCheck = { n, problems: [] };
   try {
     const def = loadLevel(n);
     const q = validateQuiet(def);
-    for (const e of q.errors) problems.push(`validate: ${e}`);
-    for (const i of checkIntroOrder(def, n)) problems.push(`order: ${JSON.stringify(i)}`);
-    const bot = runBot(def);
-    if (bot.status !== 'won') problems.push(`bot: expert ${bot.status} (${bot.reason})`);
+    for (const e of q.errors) result.problems.push(`validate: ${e}`);
+    for (const i of checkIntroOrder(def, n)) result.problems.push(`order: ${i.what} needs ${i.needs}`);
+    result.expert = runBot(def);
+    result.casual = runBot(def, CASUAL);
+    result.idle = runBot(def, { apm: 0 });
+    if (result.expert.status !== 'won') result.problems.push(`expert ${result.expert.status}: ${result.expert.reason}`);
+    if (result.idle.status !== 'lost') result.problems.push(`idle ${result.idle.status}`);
   } catch (e) {
-    problems.push(`error: ${(e as Error).message}`);
+    result.problems.push(`error: ${(e as Error).message}`);
   }
-  return { n, problems };
+  return result;
 }
 
 async function campaign(): Promise<number> {
-  const from = opt('from', 1);
-  const to = opt('to', MAIN_LEVELS);
+  const from = opt('from', 1), to = opt('to', MAIN_LEVELS);
+  const listAt = rest.indexOf('--levels');
+  const levels = listAt >= 0 ? [...new Set((rest[listAt + 1] ?? '').split(',').map(Number))] :
+    Array.from({ length: to - from + 1 }, (_, k) => from + k);
+  if (!levels.length || levels.some(n => !Number.isSafeInteger(n) || n < 1)) throw new Error('Expected a nonempty range of positive level numbers');
   if (rest.includes('--worker')) {
-    for (let n = from; n <= to; n++) process.stdout.write(`${JSON.stringify(checkLevel(n))}\n`);
+    for (const n of levels) console.log(JSON.stringify(checkLevel(n)));
     return 0;
   }
-  const jobs = Math.max(1, opt('jobs', 4));
-  const todo: number[] = [];
-  for (let n = from; n <= to; n++) todo.push(n);
-  // interleave so every job gets a mix of small and large levels
-  const chunks: number[][] = Array.from({ length: jobs }, () => []);
-  todo.forEach((n, k) => chunks[k % jobs]!.push(n));
+  const jobs = opt('jobs', 4);
+  if (!Number.isSafeInteger(jobs) || jobs < 1 || jobs > 64) throw new Error('Expected 1–64 workers');
+  const reportAt = rest.indexOf('--report');
+  const report = reportAt >= 0 ? createWriteStream(rest[reportAt + 1]!) : null;
   const t0 = performance.now();
-  const failures: Failure[] = [];
-  await Promise.all(
-    chunks.filter((c) => c.length).map(async (list) => {
-      for (const n of list) {
-        const proc = Bun.spawn(['bun', import.meta.path, 'campaign', '--worker', '--from', String(n), '--to', String(n)], { stdout: 'pipe', stderr: 'inherit' });
-        const out = await new Response(proc.stdout).text();
-        await proc.exited;
-        for (const line of out.split('\n')) {
-          if (!line.trim()) continue;
-          const f = JSON.parse(line) as Failure;
-          if (f.problems.length) {
-            failures.push(f);
-            console.log(`FAIL L${f.n}: ${f.problems.join(' | ')}`);
-          }
+  const failures: CampaignCheck[] = [];
+  let next = 0, done = 0, casualWins = 0;
+  const worker = async () => {
+    while (next < levels.length) {
+      const batch = levels.slice(next, next += 4);
+      const proc = Bun.spawn([process.execPath, import.meta.path, 'campaign', '--worker', '--levels', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
+      const output = await new Response(proc.stdout).text();
+      if (await proc.exited !== 0) throw new Error(`Validation worker failed on levels ${batch.join(',')}`);
+      const rows = output.trim().split('\n').map(line => JSON.parse(line) as CampaignCheck);
+      if (rows.length !== batch.length || rows.some((row, k) => row.n !== batch[k])) throw new Error(`Incomplete results for levels ${batch.join(',')}`);
+      for (const r of rows) {
+        done++;
+        if (r.casual?.status === 'won') casualWins++;
+        report?.write(`${JSON.stringify(r)}\n`);
+        if (r.problems.length) {
+          failures.push(r);
+          console.log(`FAIL L${r.n}: ${r.problems.join(' | ')}`);
         }
+        if (done % 25 === 0) console.log(`[${done}/${levels.length}] ${Math.round((performance.now() - t0) / 1000)}s`);
       }
-    }),
-  );
-  failures.sort((a, b) => a.n - b.n);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(jobs, levels.length) }, worker));
+  } finally {
+    if (report) { report.end(); await finished(report); }
+  }
   const secs = Math.round((performance.now() - t0) / 1000);
-  console.log(`checked ${todo.length} level(s) (${from}-${to}) in ${secs}s: ${todo.length - failures.length} ok, ${failures.length} failed`);
+  console.log(`checked ${done} level(s) in ${secs}s: ${done - failures.length} ok, ${failures.length} failed, ${casualWins} casual wins`);
   return failures.length ? 1 : 0;
 }
 

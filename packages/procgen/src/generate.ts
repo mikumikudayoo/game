@@ -234,6 +234,7 @@ function network(c: Ctx, R: Region): void {
   if (!M.has('routing')) return;
   const core = add(c, R, `rt${R.id}_0`, 'router', 0.5, 0.42, { name: `${R.name.split(' ')[0]} Core`, scale: 1.2 + d }, 60);
   R.routers.push(core);
+  c.focus.routing ??= core;
   c.breakable.push(core);
   for (const ex of R.exchanges) link(c, core, ex, 'fiber');
   if (d > 0.3 || R.exchanges.length > 2) {
@@ -299,6 +300,8 @@ function datacenter(c: Ctx, R: Region): void {
     const certExp = M.has('certs') ? (s === 0 && (lesson || rng.chance(0.7)) ? Math.round(40 + rng.float() * (lesson ? 25 : 60)) : 600 + rng.int(400)) : undefined;
     // in the key rotation lesson the auth keys start worn
     if (c.kind === 'intro' && introducedAt(c.n).includes('keys')) for (const u of units) if (u.svc === 'auth') u.keyAge = 0.72;
+    // Leave a clean destination for the evacuation drill.
+    if (c.kind === 'intro' && introducedAt(c.n).includes('virtualization') && s === nS - 1) units.length = 0;
     const id = add(c, R, `srv${R.id}_${s}`, 'server', 0.82 + (s % 2) * 0.1, 0.25 + Math.floor(s / 2) * 0.22, {
       name: `Rack ${R.id + 1}.${s + 1}`, units, certExp, issuer: M.has('certs') ? 'ica' : undefined,
       drift: M.has('time') ? Math.round((0.01 + rng.float() * 0.02) * 1000) / 1000 : undefined,
@@ -552,20 +555,27 @@ function lessonEvent(c: Ctx, m: string, variant: number, t: number): EventDef | 
     case 'broadcast':
     case 'scada':
     case 'water':
-    case 'international':
     case 'monitoring':
     case 'auth':
     case 'time':
-    case 'consensus':
     case 'replication':
     case 'wear':
       return f ? { t, kind: 'damage', node: f, amount: 1 } : null;
-    case 'power':
+    case 'international': {
+      const cables = c.b.def.links.filter(l => l.kind === 'subsea');
+      return cables.length ? { t, kind: 'cut', link: cables[variant % cables.length]!.id! } : null;
+    }
     case 'storage':
+    case 'blackstart':
+      return f ? { t, kind: 'trip', node: f } : null;
+    case 'backup': {
+      const sets = c.b.def.nodes.filter(n => n.type === 'genset');
+      const set = sets[variant % Math.max(1, sets.length)];
+      return set ? { t, kind: 'damage', node: set.id, amount: 1 } : null;
+    }
+    case 'power':
     case 'shedding':
-    case 'priority':
-    case 'backup':
-    case 'blackstart': {
+    case 'priority': {
       // the repeat hits another plant if there is one; otherwise a power line, so a one-plant
       // town is not blacked out three times in two minutes
       if (variant > 0 && c.plants.length < 2) {
@@ -583,8 +593,13 @@ function lessonEvent(c: Ctx, m: string, variant: number, t: number): EventDef | 
     case 'queues':
       // a burst of demand: the queue grows faster than it drains
       return { t, kind: 'surge', region: 0, dur: 30, mult: 1.8, svc: 'web' };
-    case 'memory':
-    case 'virtualization': {
+    case 'consensus': {
+      const members = c.b.def.nodes.filter(n => n.units?.some(u => u.cluster === 'users0'));
+      return members.length ? { t, kind: 'damage', node: members[variant % members.length]!.id, amount: 1 } : null;
+    }
+    case 'virtualization':
+      return { t, kind: 'damage', node: c.servers[0]!, amount: 1 };
+    case 'memory': {
       const sv = c.servers[variant % Math.max(1, c.servers.length)];
       return sv ? { t, kind: 'deploy', node: sv, svc: 'app' } : null;
     }
@@ -633,6 +648,13 @@ function lessonSchedule(c: Ctx, duration: number): EventDef[] {
     const b = lessonEvent(c, m, 1, t2 + k * 6);
     const d = lessonEvent(c, m, 2, t3 + 4 + k * 6);
     for (const e of [a, b, d]) if (e) ev.push(e);
+    if (m === 'consensus') {
+      const second = lessonEvent(c, m, 1, t1);
+      if (second) ev.push(second);
+    }
+    if (m === 'backup') ev.push({ t: t1 + 4, kind: 'trip', node: c.plants[0]! });
+    if (m === 'blackstart') ev.push({ t: t1, kind: 'trip', node: c.plants[0]! });
+
   });
   // the familiar half of the combination beat: an ordinary line fault, small enough to read
   const familiar = gentleLinks(c, (l) => !l.startsWith('power-'));
@@ -716,6 +738,61 @@ function objectives(c: Ctx): ObjectiveDef[] {
   return out;
 }
 
+// These short shifts cover one maintenance call even when redundant paths keep
+// aggregate uptime high. The incident's named equipment must return to work.
+const FIELD_REPAIRS = new Set([11, 12, 23, 29, 52, 65, 102, 204]);
+
+function addFieldRepair(c: Ctx): void {
+  const def = c.b.def;
+  const line = def.links.find(l => l.id && l.kind !== 'coolant' && c.regions[0]!.districts.includes(l.b));
+  if (!line?.id) return;
+  const first = def.events.find(e => e.kind === 'cut');
+  const call = first?.kind === 'cut' && first.t < def.duration / 2 ? first : { t: 9, kind: 'cut' as const, link: line.id };
+  if (call !== first) def.events = [...def.events, call].sort((a, b) => a.t - b.t);
+  const l = def.links.find(l => l.id === call.link)!;
+  const name = (id: string) => def.nodes.find(n => n.id === id)?.name ?? id;
+  def.objectives.push({ kind: 'recover', target: call.link, condition: 'line', after: call.t, label: `Reconnect ${name(l.a)} – ${name(l.b)}` });
+}
+
+function addLessonGoal(c: Ctx): void {
+  const def = c.b.def;
+  const m = introducedAt(c.n)[0]!;
+  const f = c.focus[m];
+  const first = def.events[0];
+  const name = (id: string) => def.nodes.find(n => n.id === id)?.name ?? id;
+  const after = m === 'keys' ? 10 : first?.t ?? 10;
+  const add = (target: string, condition: Extract<ObjectiveDef, {kind: 'recover'}>['condition'], label: string, svc?: string) =>
+    def.objectives.push({ kind: 'recover', target, condition, after, label, svc });
+  switch (m) {
+    case 'certs': {
+      const node = def.nodes.find(n => n.id === f)!;
+      node.certExp = 38;
+      def.objectives.push({kind: 'renew', nodes: [f!], by: def.duration - 5, label: `Renew ${name(f!)}’s certificate`});
+      break;
+    }
+    case 'keys': add(f!, 'freshKey', `Rotate the worn login key on ${name(f!)}`, 'auth'); break;
+    case 'virtualization': add(f!, 'workload', `Move an application to the spare ${name(f!)}`, 'app'); break;
+    case 'shedding': add(f!, 'shed', `Shed ${name(f!)} first during the supply shortfall`); break;
+    case 'priority':
+      def.nodes.find(n => n.id === f)!.prio = 1;
+      add(f!, 'priority', `Give ${name(f!)} critical power priority`); break;
+    case 'memory': add(c.servers[0]!, 'cleanMemory', `Clear the leaking application on ${name(c.servers[0]!)}`, 'app'); break;
+    case 'chain': add(f!, 'issuer', `Restore trust in ${name(f!)}`); break;
+    case 'integrity': add(f!, 'integrity', `Scrub the damaged copy on ${name(f!)}`); break;
+    case 'consensus': add('users0', 'majority', 'Restore a majority of the users0 database replicas'); break;
+    case 'srlg':
+    case 'flow':
+    case 'international': {
+      const l = first?.kind === 'srlgCut' ? def.links.find(l => l.srlg === first.srlg) : first?.kind === 'cut' ? def.links.find(l => l.id === first.link) : undefined;
+      if (l?.id) add(l.id, 'line', `Reconnect ${name(l.a)} – ${name(l.b)}`);
+      break;
+    }
+    default:
+      if (first?.kind === 'trip') add(first.node, 'generating', `Bring ${name(first.node)} back online`);
+      else if (first?.kind === 'damage') add(first.node, 'online', `Restore ${name(first.node)}`);
+  }
+}
+
 // ------------------------------------------------------------------ entry point
 
 export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
@@ -739,7 +816,7 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   const rows = k <= 2 ? 1 : 2;
   const duration = Math.round(Math.max(lessonLevel ? 110 : 0, Math.min(260, 55 + d * 180 + (kind === 'crisis' ? 30 : 0))) / 5) * 5;
   const b = new ScenarioBuilder(opts.id ?? levelId(n, campaign), opts.title ?? '', {
-    seed: rng.int(2 ** 31), contentVersion: 1, genVersion: GEN_VERSION, chapter: ch.id, level: n, difficulty: Math.round(d * 1000) / 1000,
+    seed: rng.int(2 ** 31), contentVersion: 2, genVersion: GEN_VERSION, chapter: ch.id, level: n, difficulty: Math.round(d * 1000) / 1000,
     world: { w: cols * RW, h: rows * RH }, duration, startHour: 6 + rng.int(14), dayLength: 480,
     hints: n <= 300 || kind === 'intro' ? 'full' : n <= 800 ? 'partial' : 'none',
     pressure: Math.round(Math.max(0.3, 0.45 + d * 0.85 + intensity * 0.1 - (lessonLevel ? 0.15 : 0)) * 100) / 100,
@@ -769,9 +846,21 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   b.def.budget = Math.round(100 + d * 500);
   b.def.events = schedule(c, duration);
   b.def.objectives = objectives(c);
+  if (lessonLevel) addLessonGoal(c);
+  if (!lessonLevel && (FIELD_REPAIRS.has(n) || campaign === 'daily' || campaign === 'weekly')) addFieldRepair(c);
+
   b.def.title = opts.title ?? titleFor(c);
   b.def.brief = briefFor(c);
   const def = b.build();
+  // Provide a real control route to the regional breakers and generators.
+  // Append after incident selection so adding telemetry does not reshuffle the seed.
+  if (M.has('scada')) {
+    for (const node of def.nodes) {
+      if (!registry().type(node.type).scada) continue;
+      const region = regions[node.region ?? 0]!;
+      if (region.routers[0]) def.links.push({ id: `control-${node.id}`, a: node.id, b: region.routers[0], kind: 'fiber', cap: 12 });
+    }
+  }
   if (!opts.preview) calibrate(def);
   return def;
 }

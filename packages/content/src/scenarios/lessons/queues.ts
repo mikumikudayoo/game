@@ -47,5 +47,6 @@ export function queuesLesson() {
   b.event({ t: 104, kind: 'cut', link: 'line-d3' });
   b.event({ t: 102, kind: 'surge', region: 0, dur: 28, mult: 3, svc: 'web' });
   b.objective({ kind: 'uptime', target: 0.82 });
+  b.objective({ kind: 'recover', target: 'web', condition: 'queue', after: 12, svc: 'web', label: 'Limit admission or serve fresh requests first at Town Portal' });
   return b.build();
 }

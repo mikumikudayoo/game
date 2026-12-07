@@ -3,7 +3,8 @@
  */
 import type { Sim } from '../sim.ts';
 import { clamp01 } from '../math.ts';
-import type { ObjectiveDef } from '../types.ts';
+import { LF, NF, UnitRun, type ObjectiveDef } from '../types.ts';
+import { GEN_ON } from './power.ts';
 
 export interface ObjectiveState {
   def: ObjectiveDef;
@@ -26,6 +27,8 @@ function label(s: Sim, d: ObjectiveDef): string {
       const svc = d.svc ? `${s.reg.service(d.svc).name.toLowerCase()} ` : '';
       return `Keep ${svc}service at ${Math.round(d.target * 100)}%${scope}`;
     }
+    case 'recover':
+      return `Restore ${nodeName(s, d.target)}`;
     case 'restore':
       return d.what === 'power' ? `Restore power everywhere by ${fmtT(d.by)}` : `Restore all service by ${fmtT(d.by)}`;
     case 'protect':
@@ -61,6 +64,34 @@ export function createObjectiveStates(s: Sim): ObjectiveState[] {
 export function consumerWeight(s: Sim, i: number): number {
   const t = s.types[i]!;
   return (t.weight ?? 1) * s.nodes[i]!.scale;
+}
+
+/** Judge the service or equipment itself, after the scripted fault has occurred. */
+function recovered(s: Sim, o: ObjectiveState, d: Extract<ObjectiveDef, { kind: 'recover' }>): boolean {
+  if (d.condition === 'line') {
+    const j = s.linkIndex.get(d.target);
+    return j !== undefined && s.links[j]!.alive && !(s.links[j]!.faults & (LF.CUT | LF.TRIPPED));
+  }
+  if (d.condition === 'majority') return (s.clusters.get(d.target) ?? []).some(i => s.units[i]!.role === 1);
+  const i = s.nodeIndex.get(d.target);
+  if (i === undefined) return false;
+  const n = s.nodes[i]!;
+  const units = n.units.map(u => s.units[u]!).filter(u => !d.svc || u.svc === d.svc);
+  switch (d.condition) {
+    case 'online': return n.alive && n.hp > 0.5 && !(n.faults & (NF.HW | NF.TRIPPED));
+    case 'generating': return n.alive && n.gState === GEN_ON && !(n.faults & NF.TRIPPED);
+    case 'freshKey': return units.some(u => u.keyAge < 0.3 && u.rotating <= 0 && u.state === UnitRun.Running);
+    case 'cleanMemory': return units.some(u => u.leakRate === 0 && u.leak < 0.1 && u.state === UnitRun.Running);
+    case 'workload': return n.alive && units.some(u => u.state === UnitRun.Running);
+    case 'integrity': return n.alive && n.corrupt < 0.1 && n.scrub <= 0;
+    case 'issuer': return n.alive && !n.revoked && n.certExp > s.time;
+    case 'shed': return n.prio === 0;
+    case 'priority': return n.prio === 2;
+    case 'queue': return units.some(u => u.state === UnitRun.Running && (u.policy === 1 || u.admit < 1));
+    case 'unlocked':
+      if (units.some(u => u.deadlock)) o.acc = 1;
+      return o.acc === 1 && units.some(u => u.state === UnitRun.Running && !u.deadlock);
+  }
 }
 
 export function objectiveSystem(s: Sim): void {
@@ -116,7 +147,15 @@ export function objectiveSystem(s: Sim): void {
         o.progress = clamp01(v / d.target);
         break;
       }
+      case 'recover':
+        if (now >= d.after && recovered(s, o, d)) {
+          o.done = true;
+          o.progress = 1;
+          s.emit({ type: 'objective', text: `${o.label}: done` });
+        }
+        break;
       case 'restore': {
+        if (now < (d.after ?? 0)) break;
         let ok = true;
         let good = 0;
         for (const c of s.consumers) {

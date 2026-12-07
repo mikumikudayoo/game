@@ -20,7 +20,7 @@ import { GEN_VERSION, generateLevel, levelId } from './generate.ts';
 import validation from '../data/main.validation.json' with { type: 'json' };
 
 /** Bump when existing level content changes in a way records should notice. */
-export const CONTENT_VERSION = 1;
+export const CONTENT_VERSION = 2;
 
 export type LevelSource =
   | { type: 'generated'; gen: number; attempt: number; intensity: number }
@@ -129,7 +129,7 @@ export function loadLevel(n: number, campaign = 'main'): ScenarioDef {
   if (e.source.type === 'handcrafted') {
     def = HANDCRAFTED[n]!.make();
     // records are keyed by the campaign id, whatever the scenario calls itself
-    def = { ...def, id: e.id, level: n, chapter: e.chapter };
+    def = { ...def, id: e.id, level: n, chapter: e.chapter, contentVersion: CONTENT_VERSION };
   } else {
     def = generateLevel(n, { campaign, attempt: e.source.attempt, intensity: e.source.intensity });
   }

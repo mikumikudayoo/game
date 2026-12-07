@@ -75,7 +75,7 @@ export function finale(): ScenarioDef {
   def.tags = ['finale'];
   const obj: ObjectiveDef[] = [
     { kind: 'uptime', target: 0.7, primary: true, label: 'Keep 70% of service up across the shift' },
-    { kind: 'restore', what: 'power', by: 290, primary: true, label: 'Bring the grid back before dawn' },
+    { kind: 'restore', what: 'power', after: 242, by: 290, primary: true, label: 'Bring the grid back before dawn' },
   ];
   const hospitals = byType('hospital');
   if (hospitals.length) obj.push({ kind: 'protect', nodes: hospitals, min: 0.6, grace: 20, label: 'Keep hospitals on' });

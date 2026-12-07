@@ -11,6 +11,7 @@
  */
 import { dailyLevel, dailyPlan, dayKey, GEN_VERSION, type ModeTuning, runBot, weekKey, weeklyLevel, weeklyPlan } from '@entropy/procgen';
 import { join } from 'node:path';
+import { renameSync, writeFileSync } from 'node:fs';
 
 const DATA = join(import.meta.dir, '../../procgen/data/modes.validation.json');
 const args = process.argv.slice(2);
@@ -54,7 +55,7 @@ function tuneOne(key: string): Out {
 
 async function main(): Promise<void> {
   if (args.includes('--worker')) {
-    for (const key of (opt('keys') ?? '').split(',').filter(Boolean)) process.stdout.write(`${JSON.stringify(tuneOne(key))}\n`);
+    for (const key of (opt('keys') ?? '').split(',').filter(Boolean)) console.log(JSON.stringify(tuneOne(key)));
     return;
   }
   const start = new Date(`${opt('start') ?? dayKey()}T12:00:00Z`);
@@ -71,24 +72,27 @@ async function main(): Promise<void> {
   todo.forEach((k, j) => chunks[j % jobs]!.push(k));
   let done = 0;
   let soft = 0;
-  const write = async () => {
+  const write = () => {
     data.checkedAt = new Date().toISOString();
     const sort = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
     data.daily = sort(data.daily);
     data.weekly = sort(data.weekly);
-    await Bun.write(DATA, `${JSON.stringify(data, null, 1)}\n`);
+    writeFileSync(`${DATA}.${process.pid}.tmp`, `${JSON.stringify(data, null, 1)}\n`);
+    renameSync(`${DATA}.${process.pid}.tmp`, DATA);
   };
   await Promise.all(chunks.map(async (list) => {
     // small batches per process keep memory flat and progress visible
     for (let b = 0; b < list.length; b += 10) {
       const batch = list.slice(b, b + 10);
-      const proc = Bun.spawn(['bun', import.meta.path, '--worker', '--keys', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
+      const proc = Bun.spawn([process.execPath, import.meta.path, '--worker', '--keys', batch.join(',')], { stdout: 'pipe', stderr: 'inherit' });
       const text = await new Response(proc.stdout).text();
-      await proc.exited;
-      for (const line of text.split('\n').filter(Boolean)) {
-        const o = JSON.parse(line) as Out;
-        if (o.key.includes('W')) data.weekly[o.key] = o.i;
-        else data.daily[o.key] = o.i;
+      if (await proc.exited !== 0) throw new Error(`Tuning worker failed for ${batch.join(', ')}`);
+      const rows = text.trim().split('\n').map(line => JSON.parse(line) as Out);
+      if (rows.length !== batch.length || rows.some((o, k) => o.key !== batch[k])) throw new Error('Tuning worker returned incomplete results');
+      for (const o of rows) {
+        const table = o.key.includes('W') ? data.weekly : data.daily;
+        if (o.ok) table[o.key] = o.i;
+        else delete table[o.key];
         done++;
         if (!o.ok) soft++;
         console.log(`[${done}/${todo.length}] ${o.key} ${o.ok ? 'ok  ' : 'SOFT'} ${o.note}`);
@@ -98,6 +102,7 @@ async function main(): Promise<void> {
   }));
   await write();
   console.log(`checked ${done} shift(s); ${soft} soft`);
+  if (soft) process.exitCode = 1;
 }
 
 await main();

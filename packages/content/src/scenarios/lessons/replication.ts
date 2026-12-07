@@ -68,5 +68,6 @@ export function replicationLesson() {
   b.event({ t: 102, kind: 'damage', node: 's1', amount: 1 });
   b.event({ t: 102, kind: 'damage', node: 's2', amount: 1 });
   b.objective({ kind: 'uptime', target: 0.8 });
+  b.objective({ kind: 'recover', target: 'records', condition: 'majority', after: 12, label: 'Reconnect a majority of the database replicas' });
   return b.build();
 }

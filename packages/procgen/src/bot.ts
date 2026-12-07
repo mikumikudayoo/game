@@ -115,6 +115,7 @@ export class Bot {
     this.lastTick = s.tick;
     this.tokens = Math.min(3, this.tokens + (dt * this.o.apm) / 60);
     const out: Action[] = [];
+    if (this.tokens >= 1) this.pursueGoals(out);
     // roots, weighted by how much they break
     const weight = new Map<Ref, number>();
     for (const inc of s.incidents.values()) {
@@ -133,6 +134,47 @@ export class Bot {
     }
     if (this.o.preventive && this.tokens >= 1) this.prevent(out);
     return out;
+  }
+
+  /** Read the same named recovery contracts that the HUD shows a player. */
+  private pursueGoals(out: Action[]): void {
+    const s = this.sim;
+    for (const o of s.objectives) {
+      const d = o.def;
+      if (o.done || o.failed || !o.primary) continue;
+      if (d.kind === 'renew' && s.time >= this.o.reaction) {
+        for (const id of d.nodes) {
+          const i = s.nodeIndex.get(id);
+          if (i !== undefined && s.nodes[i]!.certExp - s.time < 40) this.emit(out, { t: 'renew', node: i }, 20);
+        }
+      }
+      if (d.kind !== 'recover' || s.time < d.after + this.o.reaction) continue;
+      if (d.condition === 'line') {
+        const j = s.linkIndex.get(d.target);
+        if (j !== undefined) this.fixLink(out, j);
+        continue;
+      }
+      const i = s.nodeIndex.get(d.target);
+      if (i === undefined) continue;
+      if (d.condition === 'workload') {
+        if (s.units.some(u => u.migrateTo === i && u.svc === d.svc)) continue;
+        for (const u of s.units) {
+          if (u.svc !== d.svc) continue;
+          const option = suggestedActions(s, u.node).find(c => c.action?.t === 'migrate' && c.action.to === i && !c.reason);
+          if (option?.action && this.emit(out, option.action)) break;
+        }
+        continue;
+      }
+      const options = suggestedActions(s, i);
+      if (d.condition === 'freshKey') {
+        const option = options.find(c => c.action?.t === 'rotate' && !c.reason && s.units[c.action.unit]!.svc === d.svc);
+        if (option?.action) this.emit(out, option.action, 15);
+      } else if (d.condition === 'shed' || d.condition === 'priority' || d.condition === 'queue') {
+        const opt = options.find(c => !c.reason && (d.condition === 'queue' ? c.action?.t === 'policy' && c.action.policy === 1 :
+          c.action?.t === 'priority' && c.action.level === (d.condition === 'priority' ? 2 : 0)));
+        if (opt?.action) this.emit(out, opt.action);
+      } else this.fixNode(out, i);
+    }
   }
 
   private fixLink(out: Action[], j: number): void {
@@ -183,6 +225,7 @@ export class Bot {
         else if (t.rebootTime) this.emit(out, { t: 'reboot', node: i }, 15);
         return;
       }
+      case Reason.Brownout:
       case Reason.PowerDeficit:
       case Reason.NoPower:
         this.startGenerators(out);

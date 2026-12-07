@@ -64,5 +64,6 @@ export function deadlockLesson(seed = 2) {
   b.event({ t: 94, kind: 'surge', region: 0, dur: 34, mult: 1.5, svc: 'web' });
   b.event({ t: 96, kind: 'cut', link: 'line-d3' });
   b.objective({ kind: 'uptime', target: 0.8 });
+  b.objective({ kind: 'recover', target: 'dbh', condition: 'unlocked', after: 5, svc: 'db', label: 'Release the stuck database transactions' });
   return b.build();
 }

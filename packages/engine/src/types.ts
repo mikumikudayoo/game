@@ -312,9 +312,12 @@ export type EventDef =
 
 export type EventKind = EventDef['kind'];
 
+export type RecoveryCondition = 'online' | 'line' | 'generating' | 'freshKey' | 'cleanMemory' | 'workload' | 'integrity' | 'issuer' | 'shed' | 'priority' | 'queue' | 'unlocked' | 'majority';
+
 export type ObjectiveDef =
+  | { kind: 'recover'; target: string; condition: RecoveryCondition; after: number; svc?: string; primary?: boolean; label?: string }
   | { kind: 'uptime'; target: number; svc?: string; region?: number; primary?: boolean; label?: string }
-  | { kind: 'restore'; what: 'power' | 'all'; by: number; primary?: boolean; label?: string }
+  | { kind: 'restore'; what: 'power' | 'all'; by: number; after?: number; primary?: boolean; label?: string }
   | { kind: 'protect'; nodes: string[]; min: number; grace: number; primary?: boolean; label?: string }
   | { kind: 'renew'; nodes: string[]; by: number; primary?: boolean; label?: string }
   | { kind: 'budget'; max: number; primary?: boolean; label?: string }
