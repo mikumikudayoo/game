@@ -304,7 +304,7 @@ export function runBot(def: ScenarioDef, opts: BotOptions = {}): BotResult {
   let peak = 0;
   let minTrust = sim.trust;
   while (sim.status === 'running' && sim.time < limit) {
-    if (sim.tick % every === 0) for (const a of bot.think()) sim.queue(a);
+    if (opts.apm !== 0 && sim.tick % every === 0) for (const a of bot.think()) sim.queue(a);
     sim.step();
     sim.drain();
     if (sim.incidents.size > peak) peak = sim.incidents.size;
@@ -320,7 +320,7 @@ export function runBot(def: ScenarioDef, opts: BotOptions = {}): BotResult {
     uptime: Math.round(sc.uptime * 1000) / 1000,
     stars: sc.stars,
     score: sc.total,
-    actions: bot.actions,
+    actions: sim.log.length,
     peakIncidents: peak,
   };
 }

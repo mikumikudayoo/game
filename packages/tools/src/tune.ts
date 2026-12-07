@@ -106,8 +106,11 @@ async function main(): Promise<void> {
     data.genVersion = GEN_VERSION;
     data.levels = {};
   }
+  const ix = args.indexOf('--levels');
+  const selected = ix >= 0 ? new Set((args[ix + 1] ?? '').split(',').map(Number)) : null;
+  if (selected && [...selected].some(n => !Number.isSafeInteger(n) || n < from || n > to)) throw new Error('Invalid list of campaign levels');
   const todo: number[] = [];
-  for (let n = from; n <= to; n++) if ((!flag('missing') || !data.levels[String(n)]) && (!flag('failed') || !data.levels[String(n)]?.ok)) todo.push(n);
+  for (let n = from; n <= to; n++) if ((!selected || selected.has(n)) && (!flag('missing') || !data.levels[String(n)]) && (!flag('failed') || !data.levels[String(n)]?.ok)) todo.push(n);
   // interleave so every job gets a mix of small and large levels
   const chunks: number[][] = Array.from({ length: jobs }, () => []);
   todo.forEach((n, k) => chunks[k % jobs]!.push(n));

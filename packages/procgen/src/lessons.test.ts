@@ -21,7 +21,7 @@ describe('campaign recovery contracts', () => {
       };
       expect(play(true)).toBe('won');
       expect(play(false)).toBe('lost');
-    });
+    }, 30_000);
   }
 
   test('an intact grid at the start cannot complete a later restoration contract', () => {

@@ -26,6 +26,7 @@ const FORWARD: Record<string, { script: string; sub?: string; help: string }> = 
   modes: { script: 'levels.ts', sub: 'modes', help: 'run the reference controller on upcoming daily and weekly shifts' },
   tune: { script: 'tune.ts', help: 'search a variant per generated level and record par (slow)' },
   'tune-modes': { script: 'tune-modes.ts', help: 'tune the daily, weekly and endless modes' },
+  qualify: { script: 'qualify.ts', help: 'record measured campaign pars from all passing --report JSONL files' },
   lessons: { script: 'lessons.ts', help: 'run the lessons script' },
 };
 
