@@ -91,6 +91,7 @@ export class Inspector {
   private ref: Ref = NONE;
   private head = h('div', { class: 'head' });
   private status = h('div', { class: 'status' });
+  private parallel = h('button', { type: 'button', class: 'btn parallel-link', 'aria-keyshortcuts': ']', title: 'Inspect the next parallel connection (])', hidden: true });
   private statusReason = reasonButton();
   private causeMark = reasonMark();
   private helpBox = h('div', { class: 'help-panel', id: 'insp-help', hidden: true });
@@ -111,7 +112,7 @@ export class Inspector {
   private causeBtn = h('button', { onclick: () => this.cb.goto(this.causeRef) }, h('span', { class: 'r' }, '◆'), this.causeText, icon('target'));
   private causeNote = h('div', { class: 'hidden-note' });
 
-  constructor(private sim: Sim, private cb: { close(): void; goto(r: Ref): void; act(a: UiAction): void; hintsHidden(): boolean; ping?(ref: Ref, kind: Ping['kind']): void }) {
+  constructor(private sim: Sim, private cb: { close(): void; goto(r: Ref): void; browseParallel: boolean; act(a: UiAction): void; hintsHidden(): boolean; ping?(ref: Ref, kind: Ping['kind']): void }) {
     this.cause.append(this.causeLabel, h('div', { class: 'cause-row' }, this.causeBtn, this.causeMark.el), this.causeNote);
     this.status.append(this.statusReason.el);
     const signals = [
@@ -120,7 +121,7 @@ export class Inspector {
     const team = cb.ping ? h('details', null, h('summary', { class: 'btn small' }, 'Team ping'),
       h('div', { class: 'row-buttons' }, ...signals.map(([kind, label]) =>
         h('button', { class: 'btn small', onclick: () => cb.ping!(this.ref, kind) }, label)))) : null;
-    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.helpBox, this.status, this.cause, this.metrics, this.units, this.acts, team, this.desc);
+    this.el = h('aside', { class: 'inspector panel', hidden: true, 'aria-label': 'Inspector' }, this.head, this.parallel, this.helpBox, this.status, this.cause, this.metrics, this.units, this.acts, team, this.desc);
   }
 
   setSim(sim: Sim): void {
@@ -147,11 +148,25 @@ export class Inspector {
     let sub: string;
     let color: string;
     let d = '';
+    let showParallel = false;
     if (ref >= LINK_BASE) {
       const k = sim.kinds[ref - LINK_BASE]!;
       const l = sim.links[ref - LINK_BASE]!;
       name = k.name;
       sub = `${sim.nodes[l.a]!.name} ↔ ${sim.nodes[l.b]!.name}`;
+      if (this.cb.browseParallel) {
+        const group = sim.links.filter(sibling =>
+          (sibling.a === l.a && sibling.b === l.b) || (sibling.a === l.b && sibling.b === l.a));
+        if (group.length > 1) {
+          const position = group.indexOf(l);
+          const next = (position + 1) % group.length;
+          const sibling = group[next]!;
+          showParallel = true;
+          this.parallel.textContent = `Connection ${position + 1} of ${group.length} · Next ›`;
+          this.parallel.setAttribute('aria-label', `Connection ${position + 1} of ${group.length}. Inspect connection ${next + 1}, ${sim.kinds[sibling.i]!.name}`);
+          this.parallel.onclick = () => this.cb.goto(LINK_BASE + sibling.i);
+        }
+      }
       color = k.medium === 'power' ? '#ffb000' : k.medium === 'data' ? '#2de2e6' : '#7fe7ff';
     } else {
       const n = sim.nodes[ref]!;
@@ -161,6 +176,7 @@ export class Inspector {
       color = DOMAIN_COLOR[t.domain] ?? '#fff';
       d = t.desc;
     }
+    this.parallel.hidden = !showParallel;
     const close = h('button', { class: 'btn ghost icon-btn close', 'aria-label': 'Close inspector', onclick: () => this.cb.close() }, icon('close'));
     const helpBtn = h('button', {
       type: 'button', class: `hbtn qbtn help-toggle${isHelpSeen(typeId) ? '' : ' pulse'}`, 'aria-label': `About ${name}`,
@@ -177,8 +193,15 @@ export class Inspector {
     this.shownKey = `${isLinkRef ? 'l' : 'n'}:${typeId}`;
     clear(this.helpBox);
     this.helpBox.append(helpPanelBody(help, d || name, mech));
+    if (!this.parallel.hidden) {
+      this.helpBox.append(h('p', null, 'Several connections join these endpoints. Choose Next or press ] to inspect the next connection. Each has its own capacity, condition and actions.'));
+    }
     this.helpBox.hidden = !this.helpOn();
     this.update();
+  }
+
+  nextParallel(): void {
+    if (!this.el.hidden && !this.parallel.hidden) this.parallel.click();
   }
 
   private helpOn(): boolean {

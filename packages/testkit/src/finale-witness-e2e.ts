@@ -7,7 +7,8 @@ import { strict as assert } from 'node:assert';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { loadLevel } from '@entropy/procgen';
-import type { Action, ReplayData, Sim } from '@entropy/engine';
+import { ScenarioBuilder } from '@entropy/content';
+import type { Action, ReplayData, ScenarioDef, Sim } from '@entropy/engine';
 import type { GameScreen } from '../../client/src/game.ts';
 
 interface Fixture {
@@ -37,17 +38,73 @@ const server = Bun.serve({hostname: '127.0.0.1', port: 0, fetch(req) {
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 try {
   const page = await browser.newPage({viewport: {width:844,height:390}, hasTouch: true, reducedMotion: 'reduce'});
-  await page.goto(server.url.href);
-  await page.evaluate(async def => {
-    const gameUrl = '/game.js', engineUrl = '/index.js';
-    const { GameScreen: Screen }: {GameScreen: typeof GameScreen} = await import(gameUrl);
-    const { targetOf, stateHash, LINK_BASE } = await import(engineUrl);
-    const screen = new Screen(document.querySelector('canvas')!, document.querySelector('#ui')!, {
-      def, mods: [], mode: 'quick', quickStart: true, onEnd() {}, onQuit() {},
-    });
-    screen.setSpeed(0);
-    window.finaleTest = {screen, targetOf, stateHash, linkBase: LINK_BASE};
-  }, loadLevel(1000));
+  async function openGame(def: ScenarioDef, mode: 'quick' | 'spectator' = 'quick') {
+    await page.goto(server.url.href);
+    await page.evaluate(async ({def, mode}) => {
+      const gameUrl = '/game.js', engineUrl = '/index.js';
+      const { GameScreen: Screen }: {GameScreen: typeof GameScreen} = await import(gameUrl);
+      const { targetOf, stateHash, LINK_BASE } = await import(engineUrl);
+      const screen = new Screen(document.querySelector('canvas')!, document.querySelector('#ui')!, {
+        def, mods: [], mode, quickStart: true, onEnd() {}, onQuit() {},
+      });
+      screen.setSpeed(0);
+      window.finaleTest = {screen, targetOf, stateHash, linkBase: LINK_BASE};
+    }, {def, mode});
+  }
+
+  // Healthy links never appear in the incident feed. One has reversed endpoints,
+  // and another link of a different kind follows the same map segment.
+  const pair = new ScenarioBuilder('test:parallel', 'Parallel connections')
+    .node('west', 'exchange', 180, 240).node('east', 'exchange', 660, 240)
+    .node('south', 'exchange', 420, 540);
+  pair.link('west','east','copper',{id:'first',cap:40});
+  pair.link('east','west','copper',{id:'second',cap:70});
+  pair.link('east','west','fiber',{id:'third',cap:95});
+  pair.link('west','south','copper',{id:'single'});
+  await openGame(pair.build());
+  async function tapOnLink(index: number) {
+    const position = await page.evaluate(async index => {
+      const {screen, linkBase} = window.finaleTest;
+      const p = screen.sim.refPos(linkBase + index);
+      const cam = screen.renderer.camera;
+      cam.flyTo(p.x, p.y, 1);
+      cam.update(0, true);
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      return cam.toScreen(p.x,p.y);
+    }, index);
+    await page.touchscreen.tap(position[0],position[1]);
+    await page.locator('.inspector').waitFor({state:'visible'});
+  }
+  await tapOnLink(0);
+  const change = page.getByRole('button', {name: /^Connection .*Inspect connection/});
+  const capacity = page.locator('.metrics dt:text-is("Capacity") + dd');
+  for (const [i, expected] of [40,70,95,40].entries()) {
+    if (i) await change.tap();
+    assert.match(await change.innerText(), new RegExp('Connection ' + (i % 3 + 1) + ' of 3'));
+    assert.equal(await capacity.innerText(), String(expected));
+    assert.match(await page.locator('.inspector .status').innerText(), /Nominal/);
+  }
+  await change.focus();
+  await page.keyboard.press('Enter');
+  assert.ok(await change.evaluate(el => el === document.activeElement));
+  assert.match(await change.innerText(), /Connection 2 of 3/);
+  await page.keyboard.press('Space');
+  assert.match(await change.innerText(), /Connection 3 of 3/);
+  await page.keyboard.press(']');
+  assert.match(await change.innerText(), /Connection 1 of 3/);
+  assert.deepEqual(await page.evaluate(() => {
+    const {sim} = window.finaleTest.screen;
+    return [sim.log.length, sim.pending.length, sim.incidents.size];
+  }), [0,0,0]);
+  await page.getByRole('button', {name:'Close inspector'}).tap();
+  await tapOnLink(3);
+  assert.equal(await change.count(), 0, 'single connection does not need a switcher');
+  await openGame(pair.build(), 'spectator');
+  await tapOnLink(0);
+  assert.equal(await change.count(), 0, 'spectator does not expose the ordinary player switcher');
+  console.log('PASS touchscreen and keyboard switch healthy parallel links, including reversed endpoints');
+
+  await openGame(loadLevel(1000));
   const counts = {mapTaps: 0, incidentSelections: 0, radialTaps: 0, inspectorTaps: 0};
   for (const [i, entry] of replay.actions.entries()) {
     // Close the previous panel to uncover the field before moving to the next incident.

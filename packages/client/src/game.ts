@@ -133,6 +133,7 @@ export class GameScreen {
       },
     }, { canPause: this.driver.canPause, canSpeed: this.driver.canSpeed, hintsHidden: () => this.view.hints === 'none', badge: lookOf(save().capsules).badge });
     this.inspector = new Inspector(this.sim, {
+      browseParallel: !cfg.watch && cfg.mode !== 'spectator' && this.driver.player >= 0,
       close: () => this.select(NONE),
       goto: (r) => this.focus(r, true),
       act: (a) => this.act(a),
@@ -690,7 +691,7 @@ export class GameScreen {
   private key(e: KeyboardEvent): void {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === 'Escape' && closePopover()) return;
-    if (e.target instanceof HTMLElement && e.target.closest('.hbtn') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.target instanceof HTMLElement && e.target.closest('.hbtn, .parallel-link') && (e.key === ' ' || e.key === 'Enter')) return;
     if (this.defeat && !this.menuEl) {
       const onBtn = e.target instanceof HTMLElement && e.target.closest('.rewind-bar button');
       if (e.key === 'r' || e.key === 'R') {
@@ -724,6 +725,9 @@ export class GameScreen {
       case 'Escape':
         if (this.view.selected !== NONE) this.select(NONE);
         else this.openMenu();
+        break;
+      case ']':
+        this.inspector.nextParallel();
         break;
       case '?':
       case 'h':

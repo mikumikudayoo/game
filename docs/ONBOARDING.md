@@ -6,6 +6,8 @@ This document is for developers and designers. It describes how the player learn
 
 The first shift opens on one telephone exchange, three districts and a crew. When one line breaks, phones at that end go quiet. Selecting the line opens its inspector and places the repair command beside it. The crew moves across the board, restores the connection and returns service to the district. The second cut tests the same decision on a different line.
 
+Where several connections join the same endpoints, tap the shared map segment. The link inspector shows the connection number and a **Next** button. Each tap brings up the next connection's readings and actions. Pressing **]** cycles the connections from the keyboard.
+
 Later introductions give players a familiar grid and one new system to understand. Faults can propagate through earlier systems. Recovering from those consequences is part of the lesson. The campaign selection card contains the brief. **Start shift** puts the board into play immediately. Players can inspect goals or open component help while the simulation runs.
 
 ## Introduction order
