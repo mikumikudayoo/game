@@ -1,0 +1,34 @@
+.spectator-setup, .spectator-result {
+  position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 18px 24px; width: min(390px, 92vw); max-height: 94dvh; overflow-y: auto;
+}
+.spectator-setup { display: grid; gap: 7px; }
+.spectator-setup label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.spectator-setup input, .spectator-setup select, .spectator-controls select {
+  font: inherit; color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px; background: var(--panel-solid);
+}
+.spectator-setup h1, .spectator-setup p, .spectator-result h2 { margin: 0; }
+.spectator-setup input[type=number] { width: 6em; }
+.spectator-setup p:empty { display: none; }
+.spectator-setup a { color: var(--accent); text-align: center; }
+.spectator-result { text-align: center; }
+.spectator-result small { color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+.spectator-controls { position: absolute; left: max(9px, env(safe-area-inset-left)); bottom: 8px; padding: 0 8px; font: 12px var(--mono); z-index: 4; }
+.spectator-controls summary { min-height: 32px; line-height: 32px; cursor: pointer; color: var(--accent); }
+.spectator-controls div { display: flex; align-items: center; gap: 4px; padding: 2px 0 6px; }
+.spectator-controls .btn { font-size: 12px; min-height: 34px; }
+.spectator-diagnostics { position: absolute; bottom: 49px; left: 9px; padding: 5px 8px; font: 12px var(--mono); pointer-events: none !important; }
+.spectator-pointer, .spectator-ripple { pointer-events: none !important; position: absolute; z-index: 4; }
+.spectator-pointer {
+  width: 17px; height: 21px; transition: left 75ms linear, top 75ms linear;
+  filter: drop-shadow(0 0 2px #04151a) drop-shadow(0 0 4px #338487);
+}
+.spectator-pointer::before, .spectator-pointer::after {
+  content: ''; position: absolute; inset: 0; background: white; clip-path: polygon(0 0, 100% 62%, 59% 67%, 42% 100%);
+}
+.spectator-pointer::after { inset: 3px 4px 4px 2px; background: #156d76; }
+.spectator-ripple { width: 34px; height: 34px; margin: -17px; border: 2px solid #9effff; border-radius: 50%; animation: spectator-tap .5s ease-out forwards; }
+@keyframes spectator-tap { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+.radial .spectator-target { outline: 2px solid #a8ffff; }
+.reduced .spectator-pointer { transition: none; }
+.reduced .spectator-ripple { animation: none; }

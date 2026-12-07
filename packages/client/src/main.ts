@@ -1,9 +1,12 @@
 import { mount } from './app.ts';
 import { save } from './store.ts';
 
-const app = mount();
-// exposed for browser automation tests and debugging
-(window as unknown as { entropy: unknown }).entropy = { app, save };
+if (new URLSearchParams(location.search).get('dev') === '1') {
+  void import('./spectator.ts').then(({ mountSpectator }) => mountSpectator());
+} else {
+  const app = mount();
+  (window as unknown as { entropy: unknown }).entropy = { app, save };
+}
 
 // Offline support for the installable web app. The dev server has no sw.js,
 // so registration fails quietly there; the Android build ships its files in
