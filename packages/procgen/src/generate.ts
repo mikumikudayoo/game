@@ -771,7 +771,7 @@ function addLessonGoal(c: Ctx): void {
       break;
     }
     case 'keys': add(f!, 'freshKey', `Rotate the worn login key on ${name(f!)}`, 'auth'); break;
-    case 'virtualization': add(f!, 'workload', `Move an application to the spare ${name(f!)}`, 'app'); break;
+    case 'virtualization': add(f!, 'workload', `Move an application to spare ${name(f!)} during the ${name(c.servers[0]!)} outage`, 'app'); break;
     case 'shedding': add(f!, 'shed', `Shed ${name(f!)} first during the supply shortfall`); break;
     case 'priority':
       def.nodes.find(n => n.id === f)!.prio = 1;

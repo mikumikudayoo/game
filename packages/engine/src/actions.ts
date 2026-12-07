@@ -676,7 +676,7 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
     const u = s.units[uid]!;
     if (u.deadlock) add(`kill${uid}`, 'Break deadlock', { t: 'kill', unit: uid }, true);
     if (u.state === UnitRun.Running && u.leakRate > 0 && u.leak > 0.12) add(`restart${uid}`, `Restart leaking ${u.svc}`, { t: 'restart', unit: uid }, true);
-    if (u.hosted && s.has('virtualization') && (u.state === UnitRun.Crashed || !n.alive || s.def.tags?.includes('intro'))) {
+    if (u.hosted && s.has('virtualization')) {
       const destinations = s.nodes.filter(dest => dest.i !== i && s.types[dest.i]!.compute && dest.alive && !dest.units.some(id => s.units[id]!.svc === u.svc));
       for (const dest of destinations) {
         const action: Action = { t: 'migrate', unit: uid, to: dest.i };
@@ -688,6 +688,14 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
     if (s.has('queues') && s.reg.service(u.svc).kind === 'request') {
       add(`policy${uid}`, u.policy ? `${u.svc}: FIFO` : `${u.svc}: LIFO`, { t: 'policy', unit: uid, policy: u.policy ? 0 : 1 });
       add(`throttle${uid}`, u.admit < 1 ? `${u.svc}: unthrottle` : `${u.svc}: throttle`, { t: 'throttle', unit: uid, admit: u.admit < 1 ? 1 : 0.6 });
+    }
+  }
+  // An empty spare is also a natural place to select a workload to bring in.
+  if (s.has('virtualization') && t.compute && !n.units.length && n.alive) {
+    for (const u of s.units) {
+      if (!u.hosted || u.node === i) continue;
+      const action: Action = { t: 'migrate', unit: u.i, to: i };
+      if (!validateAction(s, action)) add(`receive${u.i}`, `Move ${u.svc} here from ${s.nodes[u.node]!.name}`, action);
     }
   }
   if (t.consumes && s.has('shedding')) add('priority', n.prio === 0 ? 'Priority: normal' : 'Priority: low', { t: 'priority', node: i, level: n.prio === 0 ? 1 : 0 });
