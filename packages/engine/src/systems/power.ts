@@ -203,6 +203,14 @@ export function powerSystem(s: Sim, prime: boolean): void {
     if (isConductor(s, l.a) && isConductor(s, l.b) && conductorUp(s, l.a) && conductorUp(s, l.b)) uf.union(l.a, l.b);
   }
 
+  // An intact feeder can end at a live switchyard in a dark island. Its alternate
+  // must carry the load as soon as backup generation starts (and return to the
+  // preferred feeder once utility power returns).
+  const energized = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (s.types[i]!.gen && availableOutput(s, i, prime) > 0) energized[uf.find(i)] = 1;
+  }
+
   // ---- loads pick feeders ------------------------------------------
   const feeder = new Int32Array(N).fill(-1);
   const feederLink = new Int32Array(N).fill(-1);
@@ -224,6 +232,11 @@ export function powerSystem(s: Sim, prime: boolean): void {
       if (!l.alive) continue;
       const v = l.a === i ? l.b : l.a;
       if (!isConductor(s, v) || !conductorUp(s, v)) continue;
+      if (energized[uf.find(v)]) {
+        best = v;
+        bestLink = j;
+        break;
+      }
       if (best < 0) {
         best = v;
         bestLink = j;

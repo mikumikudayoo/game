@@ -142,3 +142,23 @@ test('restores can fork independently, and replay verification checks identity, 
     expect(verifyReplay(def, { ...rep, ...patch }).ok).toBe(false);
   }
 });
+
+test('automatic transfer picks a live diesel island when the intact primary feeder is dark', () => {
+  const b = map('power', 'backup').node('utility', 'hydro', 0, 0).node('diesel', 'genset', 0, 40)
+    .node('sub', 'substation', 40, 0).node('ex', 'exchange', 60, 40);
+  b.link('utility', 'sub', 'power', {id:'upstream'});
+  b.link('sub', 'ex', 'power', {id:'primary'});
+  b.link('diesel', 'ex', 'power', {id:'backup'});
+  b.event({t:1,kind:'cut',link:'upstream'});
+  const s = createGame(b.build());
+  s.run(400);
+  expect(s.link('primary').closed).toBe(true);
+  expect(s.node('ex').pwr).toBe(1);
+  expect(s.node('diesel').gOut).toBeCloseTo(3);
+  issue(s,{t:'dispatch',target:LINK_BASE,task:'repair'});
+  s.run(500);
+  expect(s.link('upstream').alive).toBe(true);
+  expect(s.node('ex').pwr).toBe(1);
+  expect(s.node('utility').gOut).toBeCloseTo(3);
+  expect(s.node('diesel').gOut).toBe(0);
+});
