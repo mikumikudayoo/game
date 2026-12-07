@@ -45,6 +45,23 @@ const SECTIONS: Section[] = [
     ],
   },
   {
+    id: 'help',
+    title: 'Help and hints',
+    body: () => [
+      h('h2', null, 'Help and hints'),
+      p('The game does not explain itself unless you ask. Help is optional, and the board can point you at a problem.'),
+      h('ul', null,
+        li('Select something and press ? or H, or the ? beside its name, to open its help. Press again to close it.'),
+        li('Some words and status labels are buttons. Tap one to read a short explanation.'),
+        li('If you wait without acting on a problem, the board points at it: a light runs from the symptom back to the root cause, then a ring closes on the root cause. Select the root cause and wait, and its suggested action pulses.'),
+        li('The Diagnosis hints setting in Settings controls this. Level default follows the level. Show root causes gives the light, ring and pulse. Only for the selection rings the broken thing, never its cause. Off turns it off. Pausing never triggers it.'),
+        li('A small white star marks a part you have not met yet. Select it, or finish the shift, and the star goes away.'),
+        li('In early levels and introduction levels, a lost shift offers Rewind 15 s (key R) and Restart (key Enter). Rewind puts the shift back about 15 seconds and pauses it.'),
+        li('Modes unlock as the campaign introduces their systems. A locked mode tells you which campaign level to win first.'),
+      ),
+    ],
+  },
+  {
     id: 'board',
     title: 'Reading the board',
     body: () => [
