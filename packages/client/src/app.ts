@@ -26,7 +26,7 @@ import { LocalDriver } from './driver.ts';
 import { NetClient, NetDriver, wsUrl } from './net.ts';
 import { cloud } from './sync.ts';
 import { creditShift } from './progress.ts';
-import { save, commit } from './store.ts';
+import { save, commit, record } from './store.ts';
 
 export class App {
   private game: GameScreen | null = null;
