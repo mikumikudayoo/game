@@ -6,7 +6,7 @@
 import { restoreInto, stateHash, validateAction, type Action, type Sim, type Snapshot, type TimedAction } from '@entropy/engine';
 import type { Cursor, Ping } from '@entropy/render';
 import {
-  decode, encode, HASH_EVERY_TICKS, NET_VERSION, SLOT_COLORS,
+  decode, encode, MAX_SERVER_FRAME_BYTES, HASH_EVERY_TICKS, NET_VERSION, SLOT_COLORS,
   type ClientMsg, type PlayerInfo, type ServerMsg,
 } from '@entropy/protocol';
 import type { Driver } from './driver.ts';
@@ -85,6 +85,7 @@ export class NetClient implements NetLink {
   /** the session in force when the room was joined: the one `resume` needs */
   private roomSession = '';
   private inRoom = false;
+  private watchCode = '';
   private tr: Transport | null = null;
   private attempt = 0;
   private timer: unknown = null;
@@ -119,6 +120,7 @@ export class NetClient implements NetLink {
   close(): void {
     this.wanted = false;
     this.inRoom = false;
+    this.watchCode = '';
     if (this.timer) this.cancel(this.timer);
     this.timer = null;
     const t = this.tr;
@@ -161,12 +163,13 @@ export class NetClient implements NetLink {
       this.open = true;
       this.attempt = 0;
       this.send({ t: 'hello', v: NET_VERSION, playerId: this.opts.playerId, name: this.opts.name });
-      if (this.inRoom && this.roomSession) this.send({ t: 'resume', session: this.roomSession });
+      if (this.inRoom && this.watchCode) this.send({ t: 'join', code: this.watchCode, spectate: true });
+      else if (this.inRoom && this.roomSession) this.send({ t: 'resume', session: this.roomSession });
       this.setState('open');
     });
     tr.onMessage((text) => {
       if (this.tr !== tr) return;
-      const m = decode<ServerMsg>(text);
+      const m = decode<ServerMsg>(text, MAX_SERVER_FRAME_BYTES);
       if (m) this.dispatch(m);
     });
     tr.onClose(() => {
@@ -193,13 +196,15 @@ export class NetClient implements NetLink {
         break;
       case 'room':
         if (!this.inRoom) this.roomSession = this.session;
+        if (this.inRoom && m.you >= 0) this.session = this.roomSession;
+        this.watchCode = m.you < 0 ? m.room.code : '';
         this.inRoom = true;
         break;
       case 'left':
         this.inRoom = false;
         break;
       case 'error':
-        if (m.code === 'resume-failed') this.inRoom = false;
+        if (m.code === 'resume-failed' || (this.watchCode && m.code === 'no-room')) this.inRoom = false;
         break;
     }
     const set = this.handlers.get(m.t);
@@ -210,6 +215,7 @@ export class NetClient implements NetLink {
 // ------------------------------------------------------------------ co-op driver
 
 export interface NetDriverOptions {
+  players?: PlayerInfo[];
   /** shows a server rejection to the player */
   onReject?: (reason: string) => void;
   /** seconds a ping stays visible */
@@ -240,12 +246,13 @@ export class NetDriver implements Driver {
   private lastHash = -1;
   private lastCursor = -1;
   private players: PlayerInfo[] = [];
-  private cur: { slot: number; x: number; y: number }[] = [];
+  private cur = new Map<number, { x: number; y: number; seen: number }>();
   private pingList: { slot: number; x: number; y: number; kind: Ping['kind']; label?: string; at: number }[] = [];
   private offs: (() => void)[] = [];
 
   constructor(readonly sim: Sim, private link: NetLink, you: number, private opts: NetDriverOptions = {}) {
     this.player = you;
+    this.players = opts.players ?? [];
     this.upTo = sim.tick;
     this.lastHash = Math.floor(sim.tick / HASH_EVERY_TICKS) * HASH_EVERY_TICKS;
     this.offs.push(
@@ -254,7 +261,7 @@ export class NetDriver implements Driver {
       link.on('reject', (m) => this.opts.onReject?.(m.reason)),
       link.on('room', (m) => (this.players = m.room.players)),
       link.on('presence', (m) => {
-        this.cur = m.cursors;
+        for (const c of m.cursors) this.cur.set(c.slot, { x: c.x, y: c.y, seen: this.clock });
         this.pingList = m.pings.map((p) => ({ slot: p.slot, x: p.x, y: p.y, kind: p.kind, label: p.label, at: this.clock - p.age }));
       }),
     );
@@ -271,7 +278,8 @@ export class NetDriver implements Driver {
 
   private onSync(snap: Snapshot, upTo: number): void {
     restoreInto(this.sim, snap);
-    this.acts = this.acts.filter((a) => a.tick > snap.tick);
+    this.acts = this.acts.filter((a) => a.tick >= snap.tick);
+    if (this.sim.status === 'won' || this.sim.status === 'lost') this.sim.emit({ type: this.sim.status, text: this.sim.endReason });
     this.upTo = Math.max(upTo, snap.tick);
     this.acc = 0;
     this.lastHash = Math.floor(snap.tick / HASH_EVERY_TICKS) * HASH_EVERY_TICKS;
@@ -286,12 +294,12 @@ export class NetDriver implements Driver {
     return null;
   }
 
-  advance(frameDt: number, _speed: number): number {
+  advance(frameDt: number, speed: number): number {
     const sim = this.sim;
     const dt = sim.dt;
     const dtc = Math.min(0.25, frameDt);
     this.clock += dtc;
-    this.acc += dtc;
+    this.acc += dtc * speed;
     const catchUp = this.upTo - sim.tick > CATCH_UP_AFTER;
     let n = 0;
     while (sim.status === 'running' && sim.tick < this.upTo && (catchUp ? n < CATCH_UP_PER_FRAME : this.acc >= dt)) {
@@ -333,7 +341,8 @@ export class NetDriver implements Driver {
   }
 
   cursors(): Cursor[] {
-    return this.cur.filter((c) => c.slot !== this.player).map((c) => ({ x: c.x, y: c.y, ...this.who(c.slot) }));
+    return [...this.cur].filter(([slot, c]) => slot !== this.player && this.clock - c.seen < 3)
+      .map(([slot, c]) => ({ x: c.x, y: c.y, ...this.who(slot) }));
   }
 
   pings(): Ping[] {

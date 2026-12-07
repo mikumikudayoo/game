@@ -56,6 +56,8 @@ export function verifyResult(input: unknown): Verdict {
   const mods = [...new Set(replay.mods)].sort();
   const chk = checkModifiers(mods, lvl.def.mechanics);
   if (!chk.ok) return bad(chk.errors[0] ?? 'bad modifiers');
+  if (replay.players !== 1 || !['won', 'lost'].includes(replay.status)) return bad('only completed individual runs can be ranked');
+  if (!chk.ranked || lvl.def.tags?.includes('sandbox')) return bad('this is a practice scenario');
   // modifiers the scenario itself requires (daily, weekly) must be present
   for (const m of lvl.mods) if (!mods.includes(m)) return bad(`missing modifier ${m}`);
   const unverified: Verdict = { valid: true, verified: false, score: 0, status: replay.status, time: replay.ticks / 20 };

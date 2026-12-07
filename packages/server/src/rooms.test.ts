@@ -71,6 +71,36 @@ describe('connection', () => {
 });
 
 describe('coop', () => {
+  test('eight seats share the custom seed and quick match honors listed lobbies', async () => {
+    const clients = await Promise.all(Array.from({ length: 9 }, (_, index) => TestClient.open(srv.url, `Member ${index}`)));
+    try {
+      const host = clients[0]!;
+      host.send({ t: 'create', mode: 'coop', scenarioId: 'custom:0020:relay', mods: [], maxPlayers: 8, public: true });
+      const { room } = await host.waitType('room');
+      for (const client of clients.slice(1, 8)) {
+        client.send({ t: 'quick', mode: 'coop', band: 1 });
+        expect((await client.waitType('room')).room.code).toBe(room.code);
+      }
+      const extra = clients[8]!;
+      extra.send({ t: 'join', code: room.code });
+      expect((await extra.waitType('error')).code).toBe('full');
+      for (const client of clients.slice(0, 8)) client.send({ t: 'ready', ready: true });
+      await host.wait(msg => msg.t === 'room' && msg.room.players.length === 8 && msg.room.players.every(p => p.ready));
+      host.send({ t: 'start' });
+      const starts = await Promise.all(clients.slice(0, 8).map(client => client.waitType('start')));
+      expect(starts.map(m => m.you)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+      expect(starts.every(m => m.players === 8 && m.scenarioId === 'custom:0020:relay')).toBe(true);
+      const info = srv.hub.rooms.get(room.code)!.info();
+      expect(info.players.map(p => p.name)).toEqual(Array.from({ length: 8 }, (_, i) => `Operator ${i + 1}`));
+      host.send({ t: 'ping', x: 3, y: 5, kind: 'help', label: 'custom text' });
+      const presence = await clients[1]!.wait(msg => msg.t === 'presence' && msg.pings.length > 0);
+      expect(presence.t === 'presence' && presence.pings[0]).toMatchObject({ kind: 'help', x: 3, y: 5 });
+      expect(presence.t === 'presence' && presence.pings[0]!.label).toBeUndefined();
+    } finally {
+      clients.forEach(client => client.close());
+    }
+  }, 15000);
+
   test('two clients stay in lockstep with the server', async () => {
     const { a, b, code } = await startCoop();
     expect(a.you).toBe(0);

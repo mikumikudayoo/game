@@ -1,4 +1,6 @@
 /** HTTP API: accounts, cloud saves, verified results and boards. See packages/protocol/src/net.ts. */
+import { checkModifiers } from '@entropy/engine';
+import { dailyPlan, weeklyPlan } from '@entropy/procgen';
 import type { Database } from 'bun:sqlite';
 import { loadSave, mergeSaves, type BoardReply, type RegisterReply, type ResultReply, type SaveData } from '@entropy/protocol';
 import { checkToken, hashToken, newToken } from './db.ts';
@@ -149,12 +151,12 @@ async function putSave(req: Request, db: Database): Promise<Response> {
 }
 
 /** 1-based place of `score` among the best verified result of every other player. */
-export function rankOf(db: Database, scenarioId: string, playerId: string, score: number): number {
+export function rankOf(db: Database, scenarioId: string, playerId: string, score: number, mods = '[]'): number {
   const r = db
     .query(
-      `SELECT COUNT(*) AS n FROM (SELECT MAX(score) AS m FROM results WHERE scenario_id = ? AND verified = 1 AND player_id != ? GROUP BY player_id) WHERE m > ?`,
+      `SELECT COUNT(*) AS n FROM (SELECT MAX(score) AS m FROM results WHERE scenario_id = ? AND mods = ? AND verified = 1 AND player_id != ? GROUP BY player_id) WHERE m > ?`,
     )
-    .get(scenarioId, playerId, score) as { n: number };
+    .get(scenarioId, mods, playerId, score) as { n: number };
   return r.n + 1;
 }
 
@@ -176,10 +178,11 @@ async function postResult(req: Request, db: Database, pool: VerifyPool): Promise
   if (!v.valid) return fail(400, v.error ?? 'bad replay');
   const replay = b!.replay as { scenarioId: string; mods: string[]; ticks: number };
   const name = cleanName(b?.name);
+  const mods = JSON.stringify([...new Set(replay.mods)].sort());
   db.query(
     'INSERT INTO results (scenario_id, player_id, name, score, status, time, mods, ticks, replay, verified, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(replay.scenarioId, id, name, v.score, v.status, v.time, JSON.stringify([...replay.mods].sort()), replay.ticks, JSON.stringify(b!.replay), v.verified ? 1 : 0, Date.now());
-  const reply: ResultReply = { verified: v.verified, score: v.score, rank: v.verified ? rankOf(db, replay.scenarioId, id, v.score) : null };
+  ).run(replay.scenarioId, id, name, v.score, v.status, v.time, mods, replay.ticks, JSON.stringify(b!.replay), v.verified ? 1 : 0, Date.now());
+  const reply: ResultReply = { verified: v.verified, score: v.score, rank: v.verified ? rankOf(db, replay.scenarioId, id, v.score, mods) : null };
   return json(reply);
 }
 
@@ -187,14 +190,24 @@ function board(url: URL, db: Database): Response {
   const scenario = url.searchParams.get('scenario') ?? '';
   if (!scenario || scenario.length > 80) return fail(400, 'scenario required');
   const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit') ?? 50)) || 50));
+  const names = url.searchParams.get('mods');
+  // Default to the advertised shift's own modifiers for a daily or weekly board.
+  let ids: string[];
+  if (names !== null) ids = names.split(',').filter(Boolean);
+  else if (/^daily:\d{4}-\d{2}-\d{2}$/.test(scenario)) ids = dailyPlan(scenario.slice(6)).mods;
+  else if (/^weekly:\d{4}-W\d{2}$/.test(scenario)) ids = weeklyPlan(scenario.slice(7)).mods;
+  else ids = [];
+  const mods = [...new Set(ids)].sort();
+  const set = checkModifiers(mods);
+  if (!set.ok || !set.ranked) return fail(400, 'unknown or practice modifier category');
   const rows = db
     .query(
       `SELECT r.name, r.score, r.status, r.time, r.created FROM results r
-       WHERE r.scenario_id = ? AND r.verified = 1
-         AND r.id = (SELECT id FROM results x WHERE x.scenario_id = r.scenario_id AND x.player_id = r.player_id AND x.verified = 1 ORDER BY x.score DESC, x.id ASC LIMIT 1)
+       WHERE r.scenario_id = ? AND r.mods = ? AND r.verified = 1
+         AND r.id = (SELECT id FROM results x WHERE x.scenario_id = r.scenario_id AND x.mods = r.mods AND x.player_id = r.player_id AND x.verified = 1 ORDER BY x.score DESC, x.id ASC LIMIT 1)
        ORDER BY r.score DESC, r.id ASC LIMIT ?`,
     )
-    .all(scenario, limit) as { name: string; score: number; status: string; time: number; created: number }[];
+    .all(scenario, JSON.stringify(mods), limit) as { name: string; score: number; status: string; time: number; created: number }[];
   const reply: BoardReply = { scenario, entries: rows.map((r) => ({ name: r.name, score: r.score, status: r.status, time: r.time, date: r.created })) };
   return json(reply);
 }

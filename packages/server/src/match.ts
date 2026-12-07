@@ -1,5 +1,5 @@
 /** Quick match: queues keyed by (mode, band) that turn into public rooms. */
-import { chapterMapLevel, newSeed } from '@entropy/procgen';
+import { chapterMapLevel, chapterOf, newSeed, systemsLevel } from '@entropy/procgen';
 import { encode, type RoomMode, type ServerMsg } from '@entropy/protocol';
 import type { Hub, Peer } from './rooms.ts';
 
@@ -29,6 +29,15 @@ export class Matchmaker {
   ) {}
 
   add(peer: Peer, mode: RoomMode, band: number, now: number): void {
+    // A listed lobby shares the newcomer's chapter and mode. Its host still controls the ready check.
+    for (const room of this.hub.rooms.values()) {
+      const level = systemsLevel(room.scenarioId);
+      if (room.isPublic && room.mode === mode && room.state === 'lobby' && room.members.length < room.maxPlayers
+        && level !== null && chapterOf(level).id === band) {
+        room.join(peer, false);
+        return;
+      }
+    }
     const key = `${mode}:${band}`;
     let q = this.queues.get(key);
     if (!q) this.queues.set(key, (q = { mode, band, list: [] }));

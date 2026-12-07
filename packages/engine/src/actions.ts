@@ -136,6 +136,8 @@ export function validateAction(s: Sim, a: Action): string | null {
       const isLink = a.target >= LINK_BASE;
       if (isLink ? !linkOk(s, a.target - LINK_BASE) : !nodeOk(s, a.target)) return 'bad target';
       const task = a.task ?? 'repair';
+      if (isLink ? !['repair', 'switch:open', 'switch:close'].includes(task)
+                 : !['repair', 'refuel', 'ceremony', 'start', 'reset', 'reboot'].includes(task)) return 'unknown crew task';
       let crew = a.crew;
       if (crew !== undefined && (!Number.isInteger(crew) || crew < 0 || crew >= s.crews.length)) return 'bad crew';
       if (crew === undefined) {
@@ -143,9 +145,7 @@ export function validateAction(s: Sim, a: Action): string | null {
         if (crew < 0) return 'no free crew';
       }
       const c = s.crews[crew]!;
-      if (c.mode === CrewMode.Work && c.target !== a.target) {
-        // reassigning a working crew abandons its job
-      }
+      if (c.mode !== CrewMode.Idle && c.owner !== p) return 'a teammate is using this crew';
       if (isLink) {
         const l = s.links[a.target - LINK_BASE]!;
         if (l.virt !== 0) return 'radio links cannot be repaired';
@@ -162,6 +162,8 @@ export function validateAction(s: Sim, a: Action): string | null {
         if (n.faults & NF.DESTROYED) return 'destroyed beyond repair';
         if (n.hp >= 1 && !(n.faults & (NF.HW | NF.TRIPPED | NF.THERMAL))) return 'nothing to repair';
       }
+      if (task === 'reboot' && !t.rebootTime) return 'cannot reboot';
+      if (task === 'reset' && !(n.faults & NF.TRIPPED)) return 'not tripped';
       if (task === 'refuel' && !t.gen?.fuel) return 'no fuel tank';
       if (task === 'ceremony' && t.issuer !== 'root') return 'ceremonies happen at the root CA';
       if (task === 'start' && !t.gen) return 'not a generator';
@@ -169,6 +171,7 @@ export function validateAction(s: Sim, a: Action): string | null {
     }
     case 'recall':
       if (!Number.isInteger(a.crew) || a.crew < 0 || a.crew >= s.crews.length) return 'bad crew';
+      if (s.crews[a.crew]!.mode !== CrewMode.Idle && s.crews[a.crew]!.owner !== p) return 'a teammate is using this crew';
       return null;
     case 'reboot': {
       if (!nodeOk(s, a.node)) return 'bad node';
@@ -180,11 +183,13 @@ export function validateAction(s: Sim, a: Action): string | null {
       return remoteReason(s, a.node);
     }
     case 'power': {
+      if (typeof a.on !== 'boolean') return 'bad switch';
       if (!nodeOk(s, a.node)) return 'bad node';
       if (!s.types[a.node]!.physical) return 'cannot switch';
       return remoteReason(s, a.node);
     }
     case 'breaker': {
+      if (typeof a.closed !== 'boolean') return 'bad switch';
       if (!linkOk(s, a.link)) return 'bad link';
       const l = s.links[a.link]!;
       if (l.virt !== 0) return 'not switchable';
@@ -222,8 +227,8 @@ export function validateAction(s: Sim, a: Action): string | null {
     case 'throttle':
     case 'share': {
       if (!unitOk(s, a.unit)) return 'bad unit';
-      if (a.t === 'throttle' && !(a.admit > 0 && a.admit <= 1)) return 'bad level';
-      if (a.t === 'share' && !(a.share >= 0.25 && a.share <= 4)) return 'bad share';
+      if (a.t === 'throttle' && !finite(a.admit, Number.MIN_VALUE, 1)) return 'bad level';
+      if (a.t === 'share' && !finite(a.share, 0.25, 4)) return 'bad share';
       if (a.t === 'policy' && a.policy !== 0 && a.policy !== 1) return 'bad policy';
       return remoteReason(s, s.units[a.unit]!.node);
     }
@@ -312,7 +317,7 @@ export function validateAction(s: Sim, a: Action): string | null {
     case 'chaos':
       return validateChaos(s, a.ev);
   }
-  return null;
+  return 'unknown action';
 }
 
 const finite = (x: unknown, lo: number, hi: number): boolean => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;

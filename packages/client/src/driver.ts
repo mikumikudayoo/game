@@ -32,9 +32,9 @@ export class LocalDriver implements Driver {
   private acc = 0;
   private localPings: Ping[] = [];
 
-  constructor(readonly sim: Sim, opts: { iron?: boolean } = {}) {
+  constructor(readonly sim: Sim, opts: { iron?: boolean; fixedSpeed?: boolean } = {}) {
     this.canPause = !opts.iron;
-    this.canSpeed = true;
+    this.canSpeed = !opts.fixedSpeed;
   }
 
   issue(a: Action): string | null {

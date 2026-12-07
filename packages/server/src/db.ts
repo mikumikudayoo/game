@@ -31,6 +31,7 @@ export const MIGRATIONS: string[] = [
      created INTEGER NOT NULL
    );
    CREATE INDEX results_scenario_score ON results (scenario_id, score);`,
+  `CREATE INDEX results_category ON results (scenario_id, mods, verified, player_id, score DESC, id);`,
 ];
 
 export function openDb(path = process.env.ENTROPY_DB ?? 'data/entropy.sqlite'): Database {

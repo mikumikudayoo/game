@@ -283,7 +283,7 @@ export class GameScreen {
   get currentSpeed(): number { return this.speed; }
 
   setSpeed(v: number): void {
-    if (v === 0 && !this.driver.canPause) return;
+    if ((v === 0 && !this.driver.canPause) || (v !== 0 && v !== 1 && !this.driver.canSpeed)) return;
     this.speed = v;
     this.hud.setSpeed(v);
   }
@@ -294,7 +294,7 @@ export class GameScreen {
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.last = t;
     const sim = this.sim;
-    if (!this.intro && !this.menuEl) {
+    if (!this.intro && (!this.menuEl || !this.driver.canPause)) {
       if (this.cfg.watch) this.advanceReplay(dt);
       else this.driver.advance(dt, this.speed * this.modSpeed);
     }

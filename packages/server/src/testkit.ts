@@ -93,8 +93,8 @@ export async function createRoom(c: TestClient, mode: 'coop' | 'race' = 'coop', 
 }
 
 /** Play main:0003 to the end. With `play`, dispatch to open incidents; without, do nothing. */
-export function makeReplay(play: boolean, level = 3): ReplayData {
-  const sim = createGame(loadLevel(level), [], {}, 1);
+export function makeReplay(play: boolean, level = 3, mods: string[] = []): ReplayData {
+  const sim = createGame(loadLevel(level), mods, {}, 1);
   while (sim.status === 'running') {
     if (play && sim.tick % 60 === 0) {
       const inc = [...sim.incidents.values()][0];
@@ -102,5 +102,5 @@ export function makeReplay(play: boolean, level = 3): ReplayData {
     }
     sim.step();
   }
-  return recordReplay(sim, []);
+  return recordReplay(sim, mods);
 }

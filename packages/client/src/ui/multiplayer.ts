@@ -6,7 +6,7 @@
 import { modNames } from './modpicker.ts';
 import { chapterMapLevel, CHAPTERS, levelId, unlockedLevels, unmetIntro } from '@entropy/procgen';
 import { MAX_PLAYERS, SLOT_COLORS, type ClientMsg, type RaceStanding, type RoomInfo, type RoomMode } from '@entropy/protocol';
-import { fmtT } from '@entropy/engine';
+import { fmtT, type ReplayData } from '@entropy/engine';
 import { audio } from '../audio.ts';
 import type { ConnState } from '../net.ts';
 import { save } from '../store.ts';
@@ -20,6 +20,8 @@ export class MpModel {
   queued: string | null = null;
   error: string | null = null;
   standings: RaceStanding[] = [];
+  activeRace = '';
+  raceResult: ReplayData | null = null;
   conn: ConnState = 'idle';
   private fns = new Set<() => void>();
   on(fn: () => void): () => void {
@@ -34,12 +36,16 @@ export class MpModel {
     this.you = -1;
     this.queued = null;
     this.standings = [];
+    this.activeRace = '';
+    this.raceResult = null;
   }
 }
 
 /** Choices that survive a trip to the modifier picker. */
 export interface MpDraft {
   level: number;
+  seed: string;
+  mode: RoomMode;
   mods: string[];
   max: number;
   public: boolean;
@@ -60,7 +66,7 @@ export interface MpDeps {
 }
 
 export function newDraft(): MpDraft {
-  return { level: 0, mods: [], max: 2, public: false, code: '', band: 0 };
+  return { level: 0, seed: '', mode: 'coop', mods: [], max: 2, public: false, code: '', band: 0 };
 }
 
 const won = (n: number) => (save().progress[levelId(n)]?.wins ?? 0) > 0;
@@ -146,6 +152,11 @@ function lobbyView(d: MpDeps): HTMLElement {
   const maxSel = h('select', { id: 'mp-max', 'aria-label': 'Players' }, ...Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => h('option', { value: String(i + 2) }, String(i + 2)))) as HTMLSelectElement;
   maxSel.value = String(dr.max);
   maxSel.addEventListener('change', () => (dr.max = Number(maxSel.value)));
+  const mode = h('select', { id: 'mp-mode' }, h('option', { value: 'coop' }, 'Shared co-op'), h('option', { value: 'race' }, 'Seeded race'));
+  mode.value = dr.mode;
+  mode.addEventListener('change', () => { dr.mode = mode.value as RoomMode; });
+  const seed = h('input', { id: 'mp-seed', maxlength: '8', placeholder: 'Campaign layout', value: dr.seed, autocomplete: 'off', autocapitalize: 'none' });
+  seed.addEventListener('input', () => { dr.seed = seed.value.trim().toLowerCase(); });
   const pub = h('input', { id: 'mp-public', type: 'checkbox' }) as HTMLInputElement;
   pub.checked = dr.public;
   pub.addEventListener('change', () => (dr.public = pub.checked));
@@ -173,15 +184,21 @@ function lobbyView(d: MpDeps): HTMLElement {
   const noLevel = levels.length === 0 ? true : null;
   const noBand = bands.length === 0 ? true : null;
   return h('div', { class: 'mp-grid' },
-    h('section', { class: 'panel mp-panel' }, h('h2', null, 'Create a co-op room'),
-      h('p', { class: 'note' }, 'Everyone plays the same shift together. You can pick any level you have open in the campaign.'),
+    h('section', { class: 'panel mp-panel' }, h('h2', null, 'Create a room'),
+      h('div', { class: 'field' }, h('label', { for: 'mp-mode' }, 'Mode'), mode),
       h('div', { class: 'field' }, h('label', { for: 'mp-level' }, 'Level'), levelSel),
+      h('div', { class: 'field' }, h('label', { for: 'mp-seed' }, 'Custom seed (optional)'), seed),
       h('div', { class: 'field' }, h('label', null, 'Modifiers'), modLine, h('button', { class: 'btn small', onclick: () => d.pickMods() }, 'Change')),
       h('div', { class: 'field' }, h('label', { for: 'mp-max' }, 'Players'), maxSel),
       h('div', { class: 'field' }, h('label', { for: 'mp-public' }, 'Listed for quick match'), pub),
       h('div', { class: 'row-buttons' }, h('button', { class: 'btn primary', disabled: ready && !noLevel ? null : true, onclick: () => {
         m.error = null;
-        d.send({ t: 'create', mode: 'coop', scenarioId: levelId(dr.level), mods: dr.mods, maxPlayers: dr.max, public: dr.public });
+        if (dr.seed && !/^[a-z0-9]{1,8}$/.test(dr.seed)) {
+          m.error = 'Use 1 to 8 letters or digits for a custom seed.';
+          return m.emit();
+        }
+        const scenarioId = dr.seed ? `custom:${String(dr.level).padStart(4, '0')}:${dr.seed}` : levelId(dr.level);
+        d.send({ t: 'create', mode: dr.mode, scenarioId, mods: dr.mods, maxPlayers: dr.max, public: dr.public });
       } }, 'Create room')),
     ),
     h('section', { class: 'panel mp-panel' }, h('h2', null, 'Join by code'),

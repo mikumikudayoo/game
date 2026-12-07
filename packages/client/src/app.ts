@@ -300,6 +300,10 @@ export class App {
       m.emit();
     });
     net.on('error', (e) => {
+      if (e.code === 'resume-failed' || (e.code === 'no-room' && m.room && !net.hasRoom)) {
+        m.reset();
+        this.multiplayer();
+      }
       m.error = e.code === 'version' ? 'This version of the game does not match the server. Reload to update.' : e.text;
       m.emit();
     });
@@ -327,7 +331,9 @@ export class App {
       },
       openSettings: () => this.openOverlay(settingsScreen(() => { this.closeOverlay(); this.multiplayer(); }, () => {})),
       back: () => {
-        if (this.net && !this.net.hasRoom) this.net.close();
+        if (net?.hasRoom) net.send({ t: 'leave' });
+        net?.close();
+        this.mp.reset();
         this.title();
       },
     });
@@ -351,34 +357,40 @@ export class App {
       this.mp.emit();
       return;
     }
+    const room = this.mp.room;
+    if (s.mode === 'race' && (s.you < 0 || room?.state === 'ended')) return this.multiplayer();
+    if (s.mode === 'race' && room && this.mp.activeRace === room.id) {
+      if (this.mp.raceResult) net.send({ t: 'result', replay: this.mp.raceResult });
+      return;
+    }
     this.mp.standings = [];
-    this.prepare(s.mode === 'coop' ? 'Joining the shift…' : 'Preparing the race…', () => {
-      try {
-        if (s.mode === 'coop') {
-          const sim = createGame(m.def, s.mods, {}, s.players);
-          this.play(m.def, s.mods, 'coop', {
-            sim,
-            quickStart: true,
-            driver: (sm) => new NetDriver(sm, net, s.you, { onReject: (r) => this.game?.notice(r) }),
-            onQuit: () => this.leaveRoom(),
-            onEnd: (r) => this.netResults(r),
-            onRestart: undefined,
-          });
-        } else {
-          this.play(m.def, s.mods, 'versus', {
-            quickStart: true,
-            driver: (sm) => new LocalDriver(sm, { iron: true }),
-            onQuit: () => this.leaveRoom(),
-            onEnd: (r) => this.raceEnd(r),
-            onRestart: undefined,
-          });
-        }
-      } catch {
-        this.mp.error = 'Could not start this shift with the room\'s modifiers.';
-        net.send({ t: 'leave' });
-        this.multiplayer();
+    // Attach the driver during the start message. The next frame from the server can already be a resume snapshot.
+    try {
+      if (s.mode === 'coop') {
+        const sim = createGame(m.def, s.mods, {}, s.players);
+        this.play(m.def, s.mods, 'coop', {
+          sim,
+          quickStart: true,
+          driver: (sm) => new NetDriver(sm, net, s.you, { players: room?.players, onReject: (r) => this.game?.notice(r) }),
+          onQuit: () => this.leaveRoom(),
+          onEnd: (r) => this.netResults(r),
+          onRestart: undefined,
+        });
+      } else {
+        this.mp.activeRace = room?.id ?? '';
+        this.play(m.def, s.mods, 'versus', {
+          quickStart: true,
+          driver: (sm) => new LocalDriver(sm, { iron: true, fixedSpeed: true }),
+          onQuit: () => this.leaveRoom(),
+          onEnd: (r) => this.raceEnd(r),
+          onRestart: undefined,
+        });
       }
-    });
+    } catch {
+      this.mp.error = 'Could not start this shift with the room\'s modifiers.';
+      net.send({ t: 'leave' });
+      this.multiplayer();
+    }
   }
 
   /** Co-op result card. Nothing is recorded in the campaign. */
@@ -400,6 +412,7 @@ export class App {
 
   /** Race finished locally: send the replay, then show live standings. */
   private raceEnd(r: GameResult): void {
+    this.mp.raceResult = r.replay;
     this.net?.send({ t: 'result', replay: r.replay });
     this.endGame();
     this.startAttract();
@@ -557,9 +570,22 @@ export class App {
     } }, 'Copy') : null;
 
     const rankEl = h('div', { class: 'note', 'aria-live': 'polite' });
-    if (shift && r.ranked && save().settings.server.trim()) {
+    if ((shift || r.mode === 'challenge') && r.ranked && save().settings.server.trim()) {
       void cloud.postResult(r.replay).then((res) => {
-        if (res?.verified && res.rank) rankEl.textContent = `Rank ${res.rank} among verified runs on this shift. Score ${res.score.toLocaleString()}.`;
+        if (!res?.verified || !res.rank) return;
+        rankEl.textContent = `Rank ${res.rank} with these modifiers. `;
+        const compare = h('button', { class: 'btn small', onclick: async () => {
+          compare.disabled = true;
+          const board = await cloud.standings(r.def.id, r.mods);
+          if (!board) {
+            compare.disabled = false;
+            compare.textContent = 'Retry standings';
+            return;
+          }
+          compare.replaceWith(h('ol', { 'aria-label': 'Verified scores' }, ...board.entries.map(e =>
+            h('li', null, `${e.name} · ${e.score.toLocaleString()}`))));
+        } }, 'Compare scores');
+        rankEl.append(compare);
       });
     }
     const rows = r.score.parts.map((p) => h('tr', null, h('td', null, p.label), h('td', { class: p.points < 0 ? 'neg' : '' }, p.points.toLocaleString())));

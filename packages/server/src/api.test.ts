@@ -132,6 +132,14 @@ describe('http api', () => {
     expect(board.entries.map((e) => e.name).sort()).toEqual(['Ana', 'Ben']);
     expect(board.entries[0]!.score).toBeGreaterThanOrEqual(board.entries[1]!.score);
 
+    const otherCategory = await post(p1, makeReplay(true, 3, ['rushhour']), 'Ana (rush hour)');
+    expect(otherCategory.body).toMatchObject({ verified: true, rank: 1 });
+    const rush = (await (await call(`/api/board?scenario=${scenario}&mods=rushhour`)).json()) as BoardReply;
+    expect(rush.entries.map(e => e.name)).toEqual(['Ana (rush hour)']);
+    const normal = (await (await call(`/api/board?scenario=${scenario}`)).json()) as BoardReply;
+    expect(normal.entries).toEqual(board.entries);
+    expect((await post(p1, makeReplay(true, 3, ['calm']), 'Ana')).status).toBe(400);
+    expect((await post(p1, { ...good, players: 2 }, 'Ana')).status).toBe(400);
     expect((await post(p1, { ...good, scenarioId: 'nope:1' }, 'x')).status).toBe(400);
     expect((await call('/api/results', { method: 'POST', json: { replay: good, name: 'x' } })).status).toBe(401);
     expect((await call('/api/results', { method: 'POST', headers: auth(p1.id, p1.token), body: 'x'.repeat(4 * 1024 * 1024 + 10) })).status).toBe(413);

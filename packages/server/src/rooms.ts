@@ -13,7 +13,7 @@ import {
   type Sim,
   type TimedAction,
 } from '@entropy/engine';
-import { resolveScenario } from '@entropy/procgen';
+import { CHAPTERS, resolveScenario } from '@entropy/procgen';
 import {
   HASH_EVERY_TICKS,
   MAX_PLAYERS,
@@ -72,7 +72,6 @@ interface Member {
   gone: boolean;
   lastCursor: number;
   lastPing: number;
-  lastSync: number;
 }
 
 interface RoomOptions {
@@ -120,6 +119,8 @@ export class Room {
   maxPlayers: number;
   private def: ScenarioDef;
   private unsent: TimedAction[] = [];
+  private awaitingStep: { peer: Peer; seq: number; action: Action }[] = [];
+  private speed = 1;
   private lastSentUpTo = 0;
   private loopTimer: ReturnType<typeof setInterval> | null = null;
   private acc = 0;
@@ -129,6 +130,7 @@ export class Room {
   private results = new Map<number, RaceStanding>();
   private inflight = new Set<number>();
   private cursors = new Map<number, { x: number; y: number; dirty: boolean }>();
+  private lastSync = new WeakMap<Peer, number>();
   private pings: { slot: number; x: number; y: number; kind: 'look' | 'help' | 'mine' | 'danger'; label?: string; at: number }[] = [];
   private closed = false;
 
@@ -195,12 +197,16 @@ export class Room {
         return false;
       }
       const slot = this.members.length;
-      this.members.push({ slot, peer, session: peer.session, playerId: peer.playerId, name: peer.name, ready: false, droppedAt: 0, gone: false, lastCursor: 0, lastPing: 0, lastSync: 0 });
+      this.members.push({ slot, peer, session: peer.session, playerId: peer.playerId, name: this.isPublic ? `Operator ${slot + 1}` : peer.name, ready: false, droppedAt: 0, gone: false, lastCursor: 0, lastPing: 0 });
       peer.room = this;
       peer.slot = slot;
       this.fixHost();
       this.broadcastRoom();
       return true;
+    }
+    if (this.spectators.size >= 16) {
+      sendError(peer, 'full', 'All spectator places are taken');
+      return false;
     }
     this.spectators.add(peer);
     peer.room = this;
@@ -218,7 +224,7 @@ export class Room {
     peer.session = m.session;
     peer.room = this;
     peer.slot = m.slot;
-    peer.name = m.name;
+
     if (old && old !== peer) {
       old.room = null;
       old.slot = -1;
@@ -276,11 +282,14 @@ export class Room {
 
   /** In the lobby, drop members that are gone and renumber the rest. */
   private compact(): void {
+    const oldHost = this.members[this.host];
     this.members = this.members.filter((m) => !m.gone);
     this.members.forEach((m, i) => {
       m.slot = i;
+      if (this.isPublic) m.name = `Operator ${i + 1}`;
       if (m.peer) m.peer.slot = i;
     });
+    this.host = oldHost && !oldHost.gone ? oldHost.slot : this.connected()[0]?.slot ?? 0;
   }
 
   private fixHost(): void {
@@ -328,7 +337,7 @@ export class Room {
       case 'ping':
         return this.onPing(m, msg);
       case 'hash':
-        return this.onHash(peer, m, msg.tick, msg.h);
+        return this.onHash(peer, msg.tick, msg.h);
       case 'result':
         return this.onResult(peer, m, msg.replay);
     }
@@ -338,7 +347,7 @@ export class Room {
     if (!m || m.slot !== this.host) return void sendError(peer, 'not-host', 'Only the host can change the scenario');
     if (this.state !== 'lobby') return;
     const prep = prepareScenario(scenarioId, mods);
-    if (!prep) return void sendError(peer, 'bad-scenario', 'This scenario cannot be played here');
+    if (!prep || (this.mode === 'race' && (!checkModifiers(prep.mods).ranked || prep.def.tags?.includes('sandbox')))) return void sendError(peer, 'bad-scenario', 'This scenario cannot be played here');
     this.scenarioId = prep.def.id;
     this.def = prep.def;
     this.mods = prep.mods;
@@ -364,6 +373,7 @@ export class Room {
     this.compact();
     this.fixHost();
     this.state = 'running';
+    this.speed = checkModifiers(this.mods).speed;
     const players = this.members.length;
     this.broadcastRoom();
     if (this.mode === 'coop') {
@@ -375,7 +385,7 @@ export class Room {
       this.last = performance.now();
       this.loopTimer = setInterval(() => this.loop(), TICK_MS);
     } else {
-      this.raceDeadline = Date.now() + (this.def.duration + RACE_GRACE_S) * 1000;
+      this.raceDeadline = Date.now() + (this.def.duration / this.speed + RACE_GRACE_S) * 1000;
     }
     for (const m of this.connected()) this.sendStartTo(m.peer!, m.slot, false);
     for (const s of this.spectators) this.sendStartTo(s, -1, false);
@@ -396,7 +406,7 @@ export class Room {
     const sim = this.sim;
     if (!sim) return;
     const now = performance.now();
-    this.acc += now - this.last;
+    this.acc += (now - this.last) * this.speed;
     this.last = now;
     let n = 0;
     while (this.acc >= TICK_MS && n < MAX_CATCHUP && sim.status === 'running') {
@@ -408,7 +418,21 @@ export class Room {
   }
 
   private stepOnce(sim: Sim): void {
+    const logStart = sim.log.length;
     sim.step();
+    const events = sim.drain();
+    if (this.awaitingStep.length) {
+      const applied = sim.log.slice(logStart);
+      const accepted = new Set(applied.map((entry) => entry.action));
+      const rejected = events.filter((event) => event.type === 'reject');
+      for (const input of this.awaitingStep) {
+        if (accepted.has(input.action)) continue;
+        const why = rejected.shift();
+        send(input.peer, { t: 'reject', seq: input.seq, reason: why?.text ?? 'another action took priority' });
+      }
+      this.unsent.push(...applied);
+      this.awaitingStep = [];
+    }
     const tick = sim.tick;
     if (tick % HASH_EVERY_TICKS === 0 || this.opts.debugHashes) {
       this.hashes.set(tick, stateHash(sim));
@@ -462,18 +486,16 @@ export class Room {
       err = 'bad action';
     }
     if (err) return void send(peer, { t: 'reject', seq: s, reason: err });
-    this.unsent.push({ tick: sim.tick, action: act });
+    this.awaitingStep.push({ peer, seq: s, action: act });
   }
 
-  private onHash(peer: Peer, m: Member | undefined, tick: unknown, h: unknown): void {
+  private onHash(peer: Peer, tick: unknown, h: unknown): void {
     if (this.mode !== 'coop' || !this.sim || typeof tick !== 'number' || typeof h !== 'number') return;
     const mine = this.hashes.get(tick);
     if (mine === undefined || mine === h) return;
     const now = Date.now();
-    if (m) {
-      if (now - m.lastSync < SYNC_MIN_MS) return;
-      m.lastSync = now;
-    }
+    if (now - (this.lastSync.get(peer) ?? 0) < SYNC_MIN_MS) return;
+    this.lastSync.set(peer, now);
     this.sendSync(peer);
   }
 
@@ -497,7 +519,7 @@ export class Room {
     if (this.state !== 'running' || this.results.has(m.slot)) return;
     if (v.error) console.warn(`race ${this.code} slot ${m.slot}: result not verified (${v.error})`);
     const r = replay as { scenarioId?: string; mods?: string[] } | null;
-    const sameRun = !!r && r.scenarioId === this.scenarioId && JSON.stringify([...(r.mods ?? [])].sort()) === JSON.stringify(this.mods);
+    const sameRun = v.valid && !!r && r.scenarioId === this.scenarioId && JSON.stringify([...(r.mods ?? [])].sort()) === JSON.stringify(this.mods);
     const ok = v.valid && v.verified && sameRun;
     this.results.set(m.slot, {
       slot: m.slot,
@@ -521,8 +543,7 @@ export class Room {
 
   private raceCheckDone(): void {
     if (this.mode !== 'race' || this.state !== 'running') return;
-    const live = this.connected();
-    if (live.length > 0 && !live.every((m) => this.results.has(m.slot))) return;
+    if (this.members.some((m) => !m.gone && !this.results.has(m.slot))) return;
     this.finishRace();
   }
 
@@ -559,7 +580,7 @@ export class Room {
     const now = Date.now();
     if (now - m.lastPing < PING_MIN_MS) return;
     m.lastPing = now;
-    const label = typeof msg.label === 'string' ? msg.label.slice(0, 40) : undefined;
+    const label = !this.isPublic && typeof msg.label === 'string' ? msg.label.slice(0, 40) : undefined;
     this.pings.push({ slot: m.slot, x: msg.x, y: msg.y, kind: msg.kind, label, at: now });
     if (this.pings.length > MAX_PINGS) this.pings.shift();
   }
@@ -591,6 +612,7 @@ export class Room {
         this.broadcastRoom();
       }
     }
+    this.raceCheckDone();
     if (this.mode === 'race' && this.state === 'running' && now > this.raceDeadline) this.finishRace();
     if (this.state === 'ended' && now - this.endedAt > END_KEEP_MS) return this.close();
     this.checkEmpty();
@@ -641,9 +663,9 @@ export class Hub {
 
   createRoom(p: CreateParams): Room | null {
     const prep = prepareScenario(p.scenarioId, p.mods);
-    if (!prep) return null;
+    if (!prep || (p.mode === 'race' && (!checkModifiers(prep.mods).ranked || prep.def.tags?.includes('sandbox')))) return null;
     let code = '';
-    do code = roomCode(Math.floor(Math.random() * 2 ** 30));
+    do code = roomCode(crypto.getRandomValues(new Uint32Array(1))[0]!);
     while (this.rooms.has(code));
     const room = new Room(code, p.mode, prep, p.maxPlayers, p.public, {
       pool: this.opts.pool,
@@ -693,7 +715,7 @@ export class Hub {
         return sendError(peer, 'resume-failed', 'The session has expired');
       }
       case 'quick': {
-        if ((msg.mode !== 'coop' && msg.mode !== 'race') || !Number.isInteger(msg.band) || msg.band < 1 || msg.band > 12) return sendError(peer, 'bad-message', 'bad quick match');
+        if ((msg.mode !== 'coop' && msg.mode !== 'race') || !Number.isInteger(msg.band) || !CHAPTERS.some((chapter) => chapter.id === msg.band)) return sendError(peer, 'bad-message', 'bad quick match');
         this.leaveAll(peer);
         this.match.add(peer, msg.mode, msg.band, Date.now());
         return;

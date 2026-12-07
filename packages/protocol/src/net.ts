@@ -40,6 +40,8 @@ export const STEP_EVERY_TICKS = 2;
 export const HASH_EVERY_TICKS = 100;
 /** largest accepted frame, in bytes */
 export const MAX_FRAME_BYTES = 256 * 1024;
+/** A server snapshot includes the full graph, routing tables and action history. */
+export const MAX_SERVER_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type RoomMode = 'coop' | 'race';
 export type RoomState = 'lobby' | 'running' | 'ended';
@@ -157,10 +159,10 @@ export function encode(m: ClientMsg | ServerMsg): string {
 }
 
 /** Parse a frame; returns null for anything that is not an object with a string `t`. */
-export function decode<T extends { t: string }>(raw: string | ArrayBuffer | Uint8Array): T | null {
+export function decode<T extends { t: string }>(raw: string | ArrayBuffer | Uint8Array, limit = MAX_FRAME_BYTES): T | null {
   try {
     const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
-    if (text.length > MAX_FRAME_BYTES) return null;
+    if (text.length > limit) return null;
     const v = JSON.parse(text) as unknown;
     return v && typeof v === 'object' && typeof (v as { t?: unknown }).t === 'string' ? (v as T) : null;
   } catch {
@@ -197,7 +199,7 @@ export function roomCode(n: number): string {
 //        Daily, weekly and challenge results. The server rebuilds the level
 //        from replay.scenarioId, re-simulates the replay and stores the
 //        score only when the final hash and status match.
-//   GET  /api/board?scenario=<id>&limit=<n>  → BoardReply (verified results only, best per player)
+//   GET  /api/board?scenario=<id>&mods=<comma-separated ids>&limit=<n>  → BoardReply (verified results only, best per player)
 //   GET  /healthz        → "ok"
 //
 // Linking a second device: the player copies a link code (linkCode) from

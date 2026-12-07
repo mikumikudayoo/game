@@ -6,7 +6,7 @@
 import type { ReplayData } from '@entropy/engine';
 import {
   linkCode, mergeSaves, parseLinkCode,
-  type RegisterReply, type ResultReply, type SaveData,
+  type BoardReply, type RegisterReply, type ResultReply, type SaveData,
 } from '@entropy/protocol';
 import { httpBase } from './net.ts';
 import { onSave, replaceSave, save } from './store.ts';
@@ -252,7 +252,18 @@ export class CloudSync {
     return true;
   }
 
-  /** Submit a daily or weekly result. Returns the rank when the server verified it. */
+  async standings(scenario: string, mods: string[]): Promise<BoardReply | null> {
+    if (!this.base) return null;
+    const query = new URLSearchParams({ scenario, mods: mods.join(','), limit: '10' });
+    try {
+      const response = await this.d.fetch(`${this.base}/api/board?${query}`);
+      return response.ok ? await response.json() as BoardReply : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Submit a seeded challenge result. Returns the rank when the server verified it. */
   async postResult(replay: ReplayData): Promise<ResultReply | null> {
     const base = this.base;
     if (!base) return null;
