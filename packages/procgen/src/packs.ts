@@ -7,7 +7,9 @@
  * structural and quiet-run validation as generated content before it can be
  * played. Unknown fields are dropped on load.
  */
-import type { ScenarioDef } from '@entropy/engine';
+import { safeParse } from 'valibot';
+import { levelSchema } from './pack-schema.ts';
+import { registry, type ScenarioDef } from '@entropy/engine';
 import { validateQuiet, validateStructure, type ValidationResult } from './validate.ts';
 
 export const PACK_FORMAT = 1;
@@ -38,46 +40,13 @@ function text(v: unknown, max = PACK_LIMITS.text): string {
   return v.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
 }
 
-/** Keep only the fields the engine knows. */
-function cleanLevel(raw: Record<string, unknown>, packId: string, k: number): ScenarioDef {
-  const pick = <T>(v: unknown, d: T): T => (v === undefined ? d : (v as T));
-  const localId = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(raw.id) ? raw.id : `level-${k + 1}`;
-  return {
-    format: 1,
-    id: `pack-${packId}:${localId}`,
-    title: text(raw.title, 60) || `Level ${k + 1}`,
-    brief: text(raw.brief),
-    seed: Number.isInteger(raw.seed) ? (raw.seed as number) : 1,
-    contentVersion: 1,
-    world: pick(raw.world, { w: 1400, h: 800 }),
-    duration: Number(raw.duration ?? 120),
-    startHour: Number(raw.startHour ?? 10),
-    dayLength: Number(raw.dayLength ?? 480),
-    crews: Number(raw.crews ?? 2),
-    budget: Number(raw.budget ?? 200),
-    hints: (['full', 'partial', 'none'] as const).includes(raw.hints as never) ? (raw.hints as 'full') : 'partial',
-    pressure: raw.pressure === undefined ? undefined : Number(raw.pressure),
-    mechanics: Array.isArray(raw.mechanics) ? (raw.mechanics as unknown[]).filter((m) => typeof m === 'string').slice(0, 64) as string[] : ['basics'],
-    regions: Array.isArray(raw.regions) ? (raw.regions as ScenarioDef['regions']) : [{ id: 0, name: 'Region', x: 0, y: 0, w: 1400, h: 800 }],
-    nodes: Array.isArray(raw.nodes) ? (raw.nodes as ScenarioDef['nodes']).map((n) => ({ ...n, name: n.name === undefined ? undefined : text(n.name, 40) })) : [],
-    links: Array.isArray(raw.links) ? (raw.links as ScenarioDef['links']) : [],
-    events: Array.isArray(raw.events)
-      ? (raw.events as ScenarioDef['events']).map((e) => (e.kind === 'message' ? { ...e, text: text(e.text, 160) } : e))
-      : [],
-    objectives: Array.isArray(raw.objectives) ? (raw.objectives as ScenarioDef['objectives']).map((o) => ({ ...o, label: o.label === undefined ? undefined : text(o.label, 80) })) : [],
-    tutorial: undefined,
-    automation: Array.isArray(raw.automation) ? (raw.automation as unknown[]).filter((a): a is string => typeof a === 'string').slice(0, 16) : [],
-    tags: ['community'],
-  } as ScenarioDef;
-}
-
 /**
  * Parse and validate a pack. `quiet` also runs each level briefly with its
  * events removed; it costs a few hundred milliseconds for a large pack.
  */
 export function loadPack(json: string, opts: { quiet?: boolean } = {}): PackReport {
   const errors: string[] = [];
-  if (json.length > PACK_LIMITS.bytes) return { ok: false, pack: null, errors: ['pack is larger than 4 MB'], levels: [] };
+  if (json.length > PACK_LIMITS.bytes || new TextEncoder().encode(json).length > PACK_LIMITS.bytes) return { ok: false, pack: null, errors: ['pack is larger than 4 MB'], levels: [] };
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -92,8 +61,39 @@ export function loadPack(json: string, opts: { quiet?: boolean } = {}): PackRepo
   if (!Array.isArray(r.levels) || r.levels.length === 0) errors.push('pack has no levels');
   else if (r.levels.length > PACK_LIMITS.levels) errors.push(`pack has more than ${PACK_LIMITS.levels} levels`);
   if (errors.length) return { ok: false, pack: null, errors, levels: [] };
-  const levels = (r.levels as Record<string, unknown>[]).map((l, k) => cleanLevel(l && typeof l === 'object' ? l : {}, id, k));
-  const reports = levels.map((def) => ({ id: def.id, result: opts.quiet ? validateQuiet(def) : validateStructure(def) }));
+  const levels: ScenarioDef[] = [];
+  const reports: PackReport['levels'] = [];
+  const reg = registry();
+  for (const [k, rawLevel] of (r.levels as unknown[]).entries()) {
+    const parsed = safeParse(levelSchema, rawLevel, { abortEarly: true });
+    if (!parsed.success) {
+      const issue = parsed.issues[0];
+      const field = issue.path?.map((part) => part.key).join('.') ?? 'definition';
+      errors.push(`Level ${k + 1}, ${field}: invalid value`);
+      continue;
+    }
+    const level = parsed.output;
+    const def: ScenarioDef = { ...level, id: `pack-${id}:${level.id ?? `level-${k + 1}`}`,
+      title: level.title || `Level ${k + 1}`, tags: ['community'] };
+    const issues = def.mechanics.filter((m) => !reg.mechanics.has(m)).map((m) => `unknown mechanic ${m}`);
+    const regionIds = new Set(def.regions.map((r) => r.id));
+    if (regionIds.size !== def.regions.length) issues.push('duplicate region id');
+    for (const n of def.nodes) if (n.region !== undefined && !regionIds.has(n.region)) issues.push(`unknown region on ${n.id}`);
+    const clusterIds = new Set(def.nodes.flatMap((n) => n.units?.map((u) => u.cluster) ?? []));
+    for (const entry of [...def.objectives, ...def.events]) {
+      if ('svc' in entry && entry.svc && !reg.services.has(entry.svc)) issues.push(`unknown service ${entry.svc}`);
+      if (entry.kind === 'quorum' && !clusterIds.has(entry.cluster)) issues.push(`unknown cluster ${entry.cluster}`);
+      if (entry.kind === 'recover') {
+        const exists = entry.condition === 'line' ? def.links.some((l) => l.id === entry.target)
+          : entry.condition === 'majority' ? clusterIds.has(entry.target) : def.nodes.some((n) => n.id === entry.target);
+        if (!exists) issues.push(`unknown recovery target ${entry.target}`);
+      }
+    }
+    levels.push(def);
+    const result = issues.length ? { ok: false, errors: issues, warnings: [] }
+      : opts.quiet ? validateQuiet(def) : validateStructure(def);
+    reports.push({ id: def.id, result });
+  }
   const ids = new Set<string>();
   for (const l of levels) {
     if (ids.has(l.id)) errors.push(`duplicate level id ${l.id}`);
@@ -110,7 +110,7 @@ export function loadPack(json: string, opts: { quiet?: boolean } = {}): PackRepo
     description: text(r.description),
     levels,
   };
-  return { ok: errors.length === 0, pack, errors, levels: reports };
+  return { ok: errors.length === 0, pack: errors.length ? null : pack, errors, levels: reports };
 }
 
 /** Serialise a pack for sharing. */
