@@ -35,3 +35,6 @@
 .radial .spectator-target { outline: 2px solid #a8ffff; }
 .reduced .spectator-pointer { transition: none; }
 .reduced .spectator-ripple { animation: none; }
+/* On a wide screen the expanded incident feed sits just below the playback menu. */
+.hud-top:has(.spectator-controls[open]),
+.hud-block:has(.spectator-controls[open]) { z-index: 6; }
