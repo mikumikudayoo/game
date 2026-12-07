@@ -71,7 +71,7 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
         const b = h('button', {
           class: `mod${on ? ' on' : ''}${clash ? ' clash' : ''}${idle ? ' idle' : ''}${locked.has(m.id) ? ' fixed' : ''}`,
           'aria-pressed': on ? 'true' : 'false',
-          disabled: locked.has(m.id) ? true : undefined,
+          disabled: locked.has(m.id) || (clash && locked.has(clash)) ? true : undefined,
           onclick: () => {
             audio.click();
             if (chosen.has(m.id)) chosen.delete(m.id);
@@ -83,9 +83,9 @@ export function modPicker(initial: string[], opts: PickerOptions, done: (mods: s
             render();
           },
         },
-          h('span', { class: 'mod-top' }, h('b', null, m.name), h('span', { class: 'mult' }, m.ranked ? `×${m.mult}` : 'practice')),
+          h('span', { class: 'mod-top' }, h('b', null, m.name), h('span', { class: 'mult' }, m.ranked ? `×${idle ? 1 : m.mult}` : 'practice')),
           h('span', { class: 'mod-desc' }, m.desc),
-          clash ? h('span', { class: 'mod-why' }, `Replaces ${modifier(clash).name}`) : null,
+          clash ? h('span', { class: 'mod-why' }, locked.has(clash) ? `Conflicts with fixed modifier ${modifier(clash).name}` : `Replaces ${modifier(clash).name}`) : null,
           idle ? h('span', { class: 'mod-why' }, 'No effect on this level') : null,
           locked.has(m.id) ? h('span', { class: 'mod-why' }, 'Part of this shift') : null,
         );

@@ -2,10 +2,19 @@
  * Heads-up display: top bar (level, clock, speed, trust, budget, crews),
  * incident feed, objectives, toasts and the tutorial coach.
  */
-import { CrewMode, type Incident, LINK_BASE, NONE, type ObjectiveDef, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
+import { CrewMode, type Incident, LINK_BASE, NONE, type ObjectiveDef, type ObjectiveState, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
 import { glossaryTerm, objectiveHelp } from '@entropy/content';
 import { h, clear, icon } from './dom.ts';
 import { helpMark, rebindPopover, termText } from './help.ts';
+
+/** Use the measured uptime and the protection clock in the same units as their goals. */
+export function goalReading(o: ObjectiveState): string {
+  if (o.def.kind === 'uptime') return o.n > 0 ? `${Math.round(o.acc / o.n * 100)}% served` : '—';
+  if (o.failed) return 'failed';
+  if (o.done) return 'done';
+  if (o.def.kind === 'protect') return `${Math.ceil(Math.max(0, o.def.grace - o.breach))}s grace`;
+  return '';
+}
 
 /** Locations explicitly named in the goal, independent of any diagnosis hints. */
 export function objectiveRefs(sim: Sim, goal: ObjectiveDef): Ref[] {
@@ -192,7 +201,7 @@ export class Hud {
 
   private updateObjectives(): void {
     const sim = this.sim;
-    const sig = sim.objectives.map((o) => `${o.done}${o.failed}${Math.round(o.progress * 100)}`).join('|');
+    const sig = sim.objectives.map((o) => `${o.done}${o.failed}${goalReading(o)}`).join('|');
     if (sig === this.objSig) return;
     this.objSig = sig;
     this.objectives.hidden = !sim.objectives.length;
@@ -211,10 +220,10 @@ export class Hud {
       this.goalList.append(
         h('div', { class: o.done ? 'done' : o.failed ? 'failed' : '' },
           h('span', { class: 'mark' }, o.done ? '✓' : o.failed ? '✕' : '◇'),
-          h('span', null, ...termText(o.label, sim.def.mechanics)),
+          h('span', null, o.primary ? null : 'Optional · ', ...termText(o.label, sim.def.mechanics)),
           objectiveHelp(o.def.kind) ? helpMark(`obj:${o.def.kind}`, `About objective: ${o.label}`, objectiveHelp(o.def.kind)!) : null,
           locate,
-          h('span', { class: 'prog' }, o.def.kind === 'uptime' || o.def.kind === 'protect' ? `${Math.round(o.progress * 100)}%` : o.done ? 'done' : ''),
+          h('span', { class: 'prog' }, goalReading(o)),
         ),
       );
     }

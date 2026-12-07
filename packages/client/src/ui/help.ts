@@ -190,10 +190,12 @@ export function reasonMark(): { el: HTMLButtonElement; set(reason: number | null
 export function modifierMark(id: string, mechanics: readonly string[] | undefined): HTMLButtonElement {
   const m = modifier(id);
   const relevant = (m.requires ?? []).filter((r) => !mechanics || mechanics.includes(r));
+  const unavailable = mechanics && m.requires?.length && relevant.length === 0;
   return helpMark(`mod:${id}`, `About ${m.name}`, () => h('div', { class: 'hp-body' },
     h('b', { class: 'hp-title' }, m.name), h('p', null, m.desc),
     mechanicBody(relevant),
-    m.ranked ? h('p', null, `Score multiplier ×${m.mult}.`) : h('p', null, 'Practice runs can earn one star.'),
+    h('p', null, unavailable ? 'This map has none of the required systems. This modifier earns no score bonus.'
+      : m.ranked ? `Score multiplier ×${m.mult}.` : 'Campaign wins with this modifier earn up to one star.'),
     m.incompatible?.length ? h('p', null, `Incompatible with ${m.incompatible.map((other) => modifier(other).name).join(', ')}.`) : null,
   ));
 }

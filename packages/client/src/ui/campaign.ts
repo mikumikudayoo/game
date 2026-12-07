@@ -113,6 +113,8 @@ export function campaignScreen(cb: CampaignCallbacks, focus?: number): HTMLEleme
     const title = h('h3', null, '…');
     const brief = h('p', { class: 'brief' }, '');
     const facts = h('div', { class: 'facts' });
+    const mods = cb.mods();
+    const modsLabel = h('small', null, mods.length ? modNames(mods) : 'none');
     card.append(head, title, brief, facts);
     // previews are cheap but not free on big maps: let the card paint first
     setTimeout(() => {
@@ -120,6 +122,10 @@ export function campaignScreen(cb: CampaignCallbacks, focus?: number): HTMLEleme
       const p = previewLevel(n);
       title.textContent = p.title;
       brief.textContent = p.brief;
+      if (mods.length) {
+        const chk = checkModifiers(mods, p.mechanics);
+        modsLabel.textContent = `${modNames(mods)} · ×${chk.mult}${chk.ranked ? '' : ' · practice'}`;
+      }
       const reg = registry();
       const intro = e.introduces.map((m) => reg.mechanics.get(m)?.name ?? m);
       facts.append(
@@ -131,12 +137,10 @@ export function campaignScreen(cb: CampaignCallbacks, focus?: number): HTMLEleme
     }, 0);
     if (rec?.plays) card.append(h('p', { class: 'note' }, `Played ${rec.plays}× · won ${rec.wins}× · best ${rec.best.toLocaleString()}`));
     if (isOpen) {
-      const mods = cb.mods();
-      const chk = checkModifiers(mods);
       card.append(
         h('button', { class: 'btn mods-btn', onclick: () => { audio.click(); cb.pickMods(n); } },
           h('span', null, 'Modifiers'),
-          h('small', null, mods.length ? `${modNames(mods)} · ×${chk.mult}${chk.ranked ? '' : ' · practice'}` : 'none'),
+          modsLabel,
         ),
         h('button', { class: 'btn primary play', onclick: () => { audio.click(); cb.play(n); } }, icon('play'), rec?.wins ? 'Play again' : 'Start shift'),
       );
@@ -147,11 +151,16 @@ export function campaignScreen(cb: CampaignCallbacks, focus?: number): HTMLEleme
 
   const lockReason = (n: number): string => {
     const c = chapterOf(n);
-    if (n === c.from && c.id > 1) {
-      const prev = CHAPTERS[c.id - 2]!;
-      return `Win the chapter ${prev.id} crisis (level ${prev.to}) or three quarters of chapter ${prev.id} to open this chapter.`;
+    const closed = CHAPTERS.find(ch => ch.id <= c.id && !open.has(ch.from));
+    if (closed) {
+      const prev = CHAPTERS[CHAPTERS.indexOf(closed) - 1]!;
+      const lessons = Object.values(prev.intro).filter(level => !won(levelId(level)));
+      const requirement = `To open chapter ${closed.id}, win level ${prev.to} or at least three quarters of chapter ${prev.id}.`;
+      return lessons.length
+        ? `${requirement} Also win the remaining introduction levels in chapter ${prev.id} (${lessons.join(', ')}).`
+        : requirement;
     }
-    return `Win level ${n - 1} to open this one. You can always run one level ahead of your last win, except past a level that introduces a new system.`;
+    return `Win level ${n - 1} to open this shift.`;
   };
 
   const render = () => {

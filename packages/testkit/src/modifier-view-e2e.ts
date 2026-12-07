@@ -83,6 +83,25 @@ try {
   await page.getByText(/No Redundancy removes .+ which this objective needs/).waitFor();
   assert.equal(await page.getByRole('button',{name:'Use these'}).isDisabled(), true);
   console.log('PASS level 110 refuses a modifier that removes the required battery');
+  await page.goto(server.url.href);
+  await page.evaluate(async () => {
+    localStorage.clear();
+    const module = '/app.js';
+    const { App } = await import(module);
+    new App(document.querySelector('canvas')!, document.querySelector('main')!).levels(1);
+  });
+  await page.getByRole('tab', {name: /Chapter 2:/}).click();
+  assert.match(await page.locator('.locked-why').innerText(), /introduction levels in chapter 1 \(1, 18, 34\)/);
+  await page.getByRole('tab', {name: /Chapter 1:/}).click();
+  await page.locator('.mods-btn').click();
+  const keyBurn = page.locator('.mod-cell').filter({has: page.getByRole('button', {name: 'About Key Burn'})});
+  assert.equal(await keyBurn.locator('.mult').innerText(), '×1');
+  await keyBurn.getByRole('button', {name: 'About Key Burn'}).click();
+  assert.match(await page.locator('.help-pop').innerText(), /no score bonus/);
+  await keyBurn.locator('button.mod').click();
+  await page.getByRole('button',{name:'Use these'}).click();
+  await page.waitForFunction(() => document.querySelector('.mods-btn')?.textContent?.includes('Key Burn · ×1'));
+  console.log('PASS locked chapter names its lessons and an inactive modifier earns ×1 on the campaign card');
 } finally {
   await browser.close();
   server.stop(true);
