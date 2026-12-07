@@ -742,6 +742,19 @@ function objectives(c: Ctx): ObjectiveDef[] {
 // aggregate uptime high. The incident's named equipment must return to work.
 const FIELD_REPAIRS = new Set([11, 12, 23, 29, 52, 65, 102, 204, 933]);
 
+/** Backup protects consumers, but these grid shifts also need firm generation back. */
+function addGridRecovery(c: Ctx): void {
+  const def = c.b.def;
+  let event = def.events.find(e => (e.kind === 'trip' || (e.kind === 'damage' && e.amount >= 1)) && c.plants.includes(e.node));
+  if (!event && c.plants.length) {
+    event = { kind: 'trip', node: c.plants[0]!, t: Math.round(def.duration * 0.35) };
+    def.events = [...def.events, event].sort((a, b) => a.t - b.t);
+  }
+  if (!event || !('node' in event)) return;
+  const name = def.nodes.find(n => n.id === event.node)?.name ?? event.node;
+  def.objectives.push({ kind: 'recover', condition: 'generating', target: event.node, after: event.t, label: `Restore main generation at ${name}` });
+}
+
 function addFieldRepair(c: Ctx): void {
   const def = c.b.def;
   const line = def.links.find(l => l.id && l.kind !== 'coolant' && c.regions[0]!.districts.includes(l.b));
@@ -847,6 +860,7 @@ export function generateLevel(n: number, opts: GenOptions = {}): ScenarioDef {
   b.def.events = schedule(c, duration);
   b.def.objectives = objectives(c);
   if (lessonLevel) addLessonGoal(c);
+  if (campaign === 'main' && [167, 787, 986].includes(n)) addGridRecovery(c);
   if (!lessonLevel && (FIELD_REPAIRS.has(n) || campaign === 'daily' || campaign === 'weekly' || campaign === 'custom')) addFieldRepair(c);
 
   b.def.title = opts.title ?? titleFor(c);

@@ -60,6 +60,7 @@ export function brownout() {
   b.event({ t: 32, kind: 'trip', node: 'plant' });
   b.event({ t: 84, kind: 'cut', link: 'tie-north' });
   b.event({ t: 112, kind: 'damage', node: 'rtr', amount: 0.7 });
+  b.objective({ kind: 'recover', condition: 'generating', target: 'plant', after: 32, label: 'Return Ridge Plant to service while the hospital runs on backup' });
   b.objective({ kind: 'uptime', target: 0.8 });
   b.objective({ kind: 'protect', nodes: ['hosp'], min: 0.7, grace: 10 });
   return b.build();
