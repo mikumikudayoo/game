@@ -236,8 +236,8 @@ export function mountSpectator(): void {
     clearGame();
     phase = 'setup';
     const input = h('input', { type: 'number', min: 1, max: MAIN.count, required: true, value: level });
-    const preset = h('select', null, ...CONTROLLERS.map(c => h('option', { value: c, selected: c === controller }, c)));
-    const tempo = h('select', null, ...SPEEDS.map(v => h('option', { value: v, selected: v === speed }, `${v}×`)));
+    const preset = h('select', { 'aria-label': 'Controller' }, ...CONTROLLERS.map(c => h('option', { value: c, selected: c === controller }, c)));
+    const tempo = h('select', { 'aria-label': 'Playback speed' }, ...SPEEDS.map(v => h('option', { value: v, selected: v === speed }, `${v}×`)));
     const diag = h('input', { type: 'checkbox', checked: diagnostics });
     const error = h('p', { role: 'alert' });
     const modButton = h('button', { class: 'btn', type: 'button', onclick: () => {
