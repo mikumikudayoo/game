@@ -32,7 +32,8 @@ import {
   type ServerMsg,
 } from '@entropy/protocol';
 import { Matchmaker } from './match.ts';
-import { verifyResult } from './verify.ts';
+import { BusyError, type VerifyPool } from './verify-pool.ts';
+import { parseReplay, type Verdict } from './verify.ts';
 
 const TICK_MS = 1000 / 20;
 const MAX_CATCHUP = 5;
@@ -75,6 +76,7 @@ interface Member {
 }
 
 interface RoomOptions {
+  pool: VerifyPool;
   /** record the state hash at every broadcast tick (tests) */
   debugHashes?: boolean;
   onClose(room: Room): void;
@@ -125,6 +127,7 @@ export class Room {
   private endedAt = 0;
   private raceDeadline = 0;
   private results = new Map<number, RaceStanding>();
+  private inflight = new Set<number>();
   private cursors = new Map<number, { x: number; y: number; dirty: boolean }>();
   private pings: { slot: number; x: number; y: number; kind: 'look' | 'help' | 'mine' | 'danger'; label?: string; at: number }[] = [];
   private closed = false;
@@ -478,8 +481,21 @@ export class Room {
 
   private onResult(peer: Peer, m: Member | undefined, replay: unknown): void {
     if (this.mode !== 'race' || this.state !== 'running' || !m) return;
-    if (this.results.has(m.slot)) return;
-    const v = verifyResult(replay);
+    if (this.results.has(m.slot) || this.inflight.has(m.slot)) return;
+    const none: Verdict = { valid: false, verified: false, score: 0, status: 'lost', time: 0 };
+    const shape = parseReplay(replay);
+    if (typeof shape === 'string') return this.recordResult(m, replay, { ...none, error: shape });
+    this.inflight.add(m.slot);
+    this.opts.pool.verify(replay).then(
+      (v) => this.recordResult(m, replay, v),
+      (e) => this.recordResult(m, replay, { ...none, error: e instanceof BusyError ? 'verification busy' : 'verification failed' }),
+    );
+  }
+
+  private recordResult(m: Member, replay: unknown, v: Verdict): void {
+    this.inflight.delete(m.slot);
+    if (this.state !== 'running' || this.results.has(m.slot)) return;
+    if (v.error) console.warn(`race ${this.code} slot ${m.slot}: result not verified (${v.error})`);
     const r = replay as { scenarioId?: string; mods?: string[] } | null;
     const sameRun = !!r && r.scenarioId === this.scenarioId && JSON.stringify([...(r.mods ?? [])].sort()) === JSON.stringify(this.mods);
     const ok = v.valid && v.verified && sameRun;
@@ -584,6 +600,7 @@ export class Room {
 // ------------------------------------------------------------------ hub
 
 export interface HubOptions {
+  pool: VerifyPool;
   debugHashes?: boolean;
   matchWaitMs?: number;
   countdownMs?: number;
@@ -596,7 +613,7 @@ export class Hub {
   private beat = 0;
   private timeouts = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(private opts: HubOptions = {}) {
+  constructor(private opts: HubOptions) {
     this.match = new Matchmaker(this, { waitMs: opts.matchWaitMs ?? 10_000, countdownMs: opts.countdownMs ?? 5000 });
     this.timer = setInterval(() => this.tick(), 200);
   }
@@ -629,6 +646,7 @@ export class Hub {
     do code = roomCode(Math.floor(Math.random() * 2 ** 30));
     while (this.rooms.has(code));
     const room = new Room(code, p.mode, prep, p.maxPlayers, p.public, {
+      pool: this.opts.pool,
       debugHashes: this.opts.debugHashes,
       onClose: (r) => this.rooms.delete(r.code),
     });
