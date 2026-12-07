@@ -217,7 +217,7 @@ export class GameScreen {
     this.resize();
     this.renderer.fitWorld(this.sim);
     if (window.innerHeight <= 420 || window.innerWidth <= 560) this.hud.foldFeed(true);
-    if (cfg.watch || cfg.quickStart) this.speed = 1;
+    if (cfg.watch || cfg.quickStart || cfg.mode === 'campaign') this.speed = 1;
     else this.showIntro();
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));

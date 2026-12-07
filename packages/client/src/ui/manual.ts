@@ -31,7 +31,8 @@ const SECTIONS: Section[] = [
       h('ul', null,
         li('Tap anything to select it. Its actions appear in a ring around it, and the inspector explains what is wrong.'),
         li('Drag the empty map to pan. Pinch to zoom. Zooming in shows more detail: service instances, meters, link loads.'),
-        li('Drag a crew (the small diamond) onto a broken thing to send that crew there.'),
+        li('Drag a crew marker onto damaged equipment to dispatch that crew.'),
+        li('On a phone, tap Goals to see the shift objectives. Tap the crosshairs beside a named goal to locate it.'),
         li('Hold on anything to see what it is connected to and what it is waiting on.'),
         li('Double tap to zoom in on a spot. Arrows on the screen edge point at incidents you cannot see; tap one to fly there.'),
       ),
@@ -106,7 +107,7 @@ const SECTIONS: Section[] = [
     body: () => [
       h('h2', null, 'Trust, objectives and score'),
       p('Public trust falls while people are badly served and recovers slowly when service is above 90%. If it reaches zero, the shift is over. Hospitals and other priority sites weigh more.'),
-      p('Each level has objectives. The primary ones decide whether you win; the others add to the score.'),
+      p('Meet every primary objective and keep public trust above zero to win a campaign shift. Optional objectives track additional targets. The score breakdown shows which parts of your performance earned points.'),
       h('ul', null,
         li('Service uptime: weighted share of demand served over the shift.'),
         li('Fast recovery: shorter average time to resolve incidents.'),

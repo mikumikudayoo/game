@@ -83,7 +83,8 @@ try {
       await page.getByRole('button', { name: /Campaign/ }).first().click();
       await page.waitForSelector('.level-card', { timeout: 10000 });
       await page.locator('.level-card .btn.primary.play').click();
-      await page.getByRole('button', { name: /Start shift/ }).click({ timeout: 20000 });
+      await page.locator('.game-root .hud-title').waitFor({ timeout: 20000 });
+      if (await page.locator('.banner').count()) throw new Error('Campaign opened a second start screen');
       await page.waitForSelector('canvas', { timeout: 5000 });
     });
   }
@@ -142,7 +143,8 @@ try {
       await page.reload();
       await page.getByRole('button', { name: /Campaign/ }).first().click();
       await page.locator('.level-card .btn.primary.play').click();
-      await page.getByRole('button', { name: /Start shift/ }).click();
+      await page.locator('.game-root .hud-title').waitFor();
+      if (await page.locator('.banner').count()) throw new Error('Offline campaign opened a second start screen');
       await page.waitForSelector('.feed li:not(.empty) button', { timeout: 120000 });
       await page.locator('.feed li:not(.empty) button').first().click();
       await page.getByRole('menuitem', { name: 'Repair', exact: true }).click();

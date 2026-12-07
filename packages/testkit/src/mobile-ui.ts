@@ -23,18 +23,21 @@ async function begin() {
   await button(/^Campaign/).tap();
   await button(/^Level 1,/).tap();
   await page.locator('.level-card .play').tap();
-  await page.locator('.banner').waitFor();
-  // Read the real board while the briefing holds the simulation at tick zero.
+  await page.locator('.game-root .hud-title').waitFor();
+  assert.equal(await page.locator('.banner').count(), 0, 'a campaign shift must start with one tap');
+  // Wait for the clock to advance unaided. Pause both runs during the healthy
+  // opening, before the scripted first fault or any camera interaction.
+  await page.waitForFunction(() => /^0:5[1-4] left$/.test(document.querySelector('.clock')?.textContent ?? ''));
+  await button('Pause').tap();
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const pixels = await page.locator('#board').evaluate((element: Element) => {
     const board = element as HTMLCanvasElement;
-    const bytes = board.getContext('2d')!.getImageData(0, 0, board.width, board.height).data;
-    let hash = 2166136261;
-    for (const b of bytes) hash = Math.imul(hash ^ b, 16777619);
-    return hash >>> 0;
+    // Interior of Central Exchange in First Call at the fixed 844 × 390 test
+    // viewport. This crop excludes clocks, flowing signals and text labels.
+    const bytes = board.getContext('2d')!.getImageData(395, 203, 16, 15).data;
+    return Array.from(bytes);
   });
-  await button(/Start shift/).tap();
-  await page.locator('.banner').waitFor({ state: 'hidden' });
+  await button('Normal speed').tap();
   return pixels;
 }
 
@@ -113,7 +116,7 @@ try {
   assert.equal(equipped.capsules.equipped.chassis, 'chassis-brushed');
   assert.equal(equipped.capsules.shards, progress.capsules.shards - 25);
   const brushed = await begin();
-  assert.notEqual(brushed, plain, 'a new finish must change the board pixels');
+  assert.notDeepEqual(brushed, plain, 'a new finish must change the board pixels');
   await button('Pause').tap();
   await screenshot('equipped-board');
   await page.reload();
