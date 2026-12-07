@@ -4,4 +4,4 @@ Download **ENTROPY-development.apk** for Android 8 or later. This installable de
 
 The eight videos show the real game client at 844×390 and normal simulation speed. Each run uses ordinary validated in-game actions. The evidence archive includes screenshots, recorded inputs, outcomes and verification results. Enter `?dev=1` in the client URL to watch another level or controller locally.
 
-Use the server from the same source revision for private co-op rooms or seeded score races. See [multiplayer deployment](https://github.com/mikumikudayoo/game/blob/v0.1.0-preview.1/docs/MULTIPLAYER.md) and the [qualification report](https://github.com/mikumikudayoo/game/blob/codex/entropy-release/docs/RELEASE.md).
+Use the server from the same source revision for private co-op rooms or seeded score races. See [multiplayer deployment](https://github.com/mikumikudayoo/game/blob/v0.1.0-preview.2/docs/MULTIPLAYER.md) and the [qualification report](https://github.com/mikumikudayoo/game/blob/codex/entropy-release/docs/RELEASE.md).
