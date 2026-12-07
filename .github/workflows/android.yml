@@ -1,0 +1,85 @@
+name: Android development build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'capacitor.config.ts'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'capacitor.config.ts'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CAP_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "platform-tools"
+      - run: bun install --frozen-lockfile
+      - run: bun run android:apk
+      - name: Check package and signature
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          TOOLS="$ANDROID_HOME/build-tools/37.0.0"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          "$TOOLS/aapt" dump badging "$APK" > android-package.txt
+          grep -F "package: name='app.entropy.game'" android-package.txt
+          grep -F "launchable-activity: name='app.entropy.game.MainActivity'" android-package.txt
+          sha256sum "$APK" > android-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: entropy-development-apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android-package.txt
+            android-sha256.txt
+          if-no-files-found: error
+      - name: Allow the runner to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start an offline shift in the installed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            cd android && ./gradlew :app:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-device-test
+          path: android/app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
