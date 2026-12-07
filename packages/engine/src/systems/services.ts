@@ -613,6 +613,9 @@ function resolveService(s: Sim, pool: FlowPool, svc: string): void {
     if (!n.alive) {
       u.blame = n.blame >= 0 ? n.blame : u.node;
       u.reason = n.reason || Reason.HwFailure;
+    } else if (u.svc === 'gps' && s.eventActive('gpsLoss', -1)) {
+      u.blame = u.node;
+      u.reason = Reason.SignalLost;
     } else if (u.deadlock) {
       u.blame = u.node;
       u.reason = Reason.Deadlock;

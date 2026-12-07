@@ -50,7 +50,7 @@ export function nodeStatus(s: Sim, i: number): Status {
   if (s.has('certs') && (hasSecure || t.issuer === 'intermediate')) {
     const left = n.certExp - s.time;
     if (left <= 0) bump(2, Reason.CertExpired);
-    else if (left < 30) bump(1, Reason.CertExpired);
+    else if (left < 30) bump(1, Reason.CertExpiring);
     if (n.revoked) bump(2, Reason.ChainBroken);
   }
   if (s.has('time') && t.clock && Math.abs(n.skew) > s.params.replayWindow * 0.6) {

@@ -64,6 +64,8 @@ export enum Reason {
   NoControl,
   Brownout,
   Starting,
+  SignalLost,
+  CertExpiring,
 }
 
 export const REASON_LABEL: Record<number, string> = {
@@ -102,6 +104,8 @@ export const REASON_LABEL: Record<number, string> = {
   32: 'no SCADA control',
   33: 'brownout',
   34: 'starting up',
+  35: 'satellite signal lost',
+  36: 'certificate expiring soon',
 };
 
 /* ------------------------------------------------------------------ */
