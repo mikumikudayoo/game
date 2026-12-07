@@ -66,7 +66,7 @@ const REASONS: Record<string, Reason[]> = {
   international: [Reason.LinkDown, Reason.HwFailure],
 };
 
-/** Action types and crew tasks that belong to a mechanic. */
+/** Action types and crew tasks that belong to a mechanic. (Leaders cannot be promoted by hand: the engine refuses it, so consensus and replication have none.) */
 const ACTIONS: Record<string, string[]> = {
   power: ['start', 'reset'],
   storage: ['start', 'power'],
@@ -81,8 +81,8 @@ const ACTIONS: Record<string, string[]> = {
   certs: ['renew'],
   keys: ['rotate'],
   chain: ['task:ceremony'],
-  consensus: ['promote'],
-  replication: ['promote'],
+  consensus: [],
+  replication: [],
   deadlock: ['kill'],
   integrity: ['scrub'],
   scada: ['task:switch:close', 'task:switch:open', 'task:start', 'task:reset'],
