@@ -18,6 +18,7 @@ const here = import.meta.dir;
 
 const FORWARD: Record<string, { script: string; sub?: string; help: string }> = {
   generate: { script: 'levels.ts', sub: 'generate', help: 'print a level as JSON, or write a range to a folder (--out dir)' },
+  edit: { script: 'levels.ts', sub: 'edit', help: 'edit JSON fields and validate before saving (--set /path value --out file)' },
   preview: { script: 'levels.ts', sub: 'preview', help: 'draw a level map as an SVG' },
   validate: { script: 'levels.ts', sub: 'validate', help: 'check a level or pack JSON file' },
   bot: { script: 'levels.ts', sub: 'bot', help: 'run the reference controller on one level or file' },

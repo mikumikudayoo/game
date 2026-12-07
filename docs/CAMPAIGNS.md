@@ -14,7 +14,7 @@ A pack can be played offline, has its own namespace and does not replace the mai
 
 ```sh
 bun run tools generate 1 --out work
-# Edit work/main-0001.json with a JSON editor. Keep references consistent.
+bun run tools edit work/main-0001.json --set /events/0/t 12 --out work/main-0001.json
 bun run tools preview work/main-0001.json --out work/map.svg
 bun run tools validate work/main-0001.json
 bun run tools bot work/main-0001.json

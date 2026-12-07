@@ -3,6 +3,7 @@
  *
  *   bun packages/tools/src/levels.ts generate 42            print level 42 as JSON
  *   bun packages/tools/src/levels.ts generate 1-50 --out dir   write main-0001.json … into dir
+ *   bun packages/tools/src/levels.ts edit 42 --set /events/0/t 20 --out shift.json
  *   bun packages/tools/src/levels.ts preview 42 [--out f.svg]  draw the map as an SVG
  *   bun packages/tools/src/levels.ts validate file.json        structure + quiet run (level or pack)
  *   bun packages/tools/src/levels.ts bot 42 | file.json        run the reference controller
@@ -16,7 +17,7 @@
  */
 import { registry, type ScenarioDef } from '@entropy/engine';
 import { CASUAL, dailyLevel, dayKey, exportPack, loadLevel, loadPack, type ModeLevel, runBot, validateQuiet, weekKey, weeklyLevel } from '@entropy/procgen';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [cmd, target, ...rest] = process.argv.slice(2);
@@ -89,6 +90,40 @@ async function main(): Promise<void> {
         await Bun.write(join(dir, `${def.id.replace(':', '-')}.json`), JSON.stringify(def, null, 1));
       }
       console.log(`wrote ${list.length} level(s) to ${dir}`);
+      return;
+    }
+    case 'edit': {
+      const def = await levelFrom(target);
+      const file = opt('out');
+      if (!file) throw new Error('Specify an output file with --out.');
+      let changed = 0;
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--out') { i++; continue; }
+        if (rest[i] !== '--set') throw new Error('Use --set /path JSON-value for each edit.');
+        const path = rest[++i];
+        const encoded = rest[++i];
+        if (!path?.startsWith('/') || encoded === undefined) throw new Error('Expected /path and JSON value.');
+        const parts = path.slice(1).split('/').map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'));
+        let parent: unknown = def;
+        for (const [index, part] of parts.entries()) {
+          if (!parent || typeof parent !== 'object' || !Object.hasOwn(parent, part) || (Array.isArray(parent) && !/^\d+$/.test(part))) {
+            throw new Error(`Unknown level field ${path}`);
+          }
+          if (index === parts.length - 1) Reflect.set(parent, part, JSON.parse(encoded));
+          else parent = Reflect.get(parent, part);
+        }
+        changed++;
+      }
+      if (!changed) throw new Error('Provide at least one --set edit.');
+      const pack = exportPack({ id: 'editor-check', name: 'Draft', author: '', description: '', version: 1 }, [def]);
+      const report = loadPack(pack, { quiet: true });
+      if (!report.ok) throw new Error([...report.errors, ...report.levels.flatMap((l) => l.result.errors)].join('; '));
+      const temporary = `${file}.${process.pid}.tmp`;
+      try {
+        await Bun.write(temporary, JSON.stringify(def, null, 1) + '\n');
+        renameSync(temporary, file);
+      } finally { rmSync(temporary, { force: true }); }
+      console.log(`Saved ${changed} checked edit(s) to ${file}`);
       return;
     }
     case 'preview': {
@@ -170,7 +205,7 @@ async function main(): Promise<void> {
       return;
     }
     default:
-      console.log('usage: levels.ts <generate|preview|validate|bot|export|import|modes> <level|range|file> [--out path]');
+      console.log('usage: levels.ts <generate|edit|preview|validate|bot|export|import|modes> <level|range|file> [--out path]');
       process.exitCode = cmd ? 1 : 0;
   }
 }
