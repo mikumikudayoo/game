@@ -256,7 +256,9 @@ describe('NetDriver', () => {
     t.receive(roomMsg([{ slot: 0, name: 'Ada' }, { slot: 1, name: 'Bo' }]));
     t.receive({ t: 'presence', cursors: [{ slot: 0, x: 1, y: 1 }, { slot: 1, x: 5, y: 6 }], pings: [{ slot: 1, x: 2, y: 3, kind: 'help', age: 0.5 }] });
     expect(driver.cursors()).toEqual([{ x: 5, y: 6, color: '#ff4fd8', name: 'Bo' }]);
-    expect(driver.pings()[0]).toMatchObject({ x: 2, y: 3, kind: 'help', color: '#ff4fd8' });
+    expect(driver.pings()[0]).toMatchObject({ x: 2, y: 3, kind: 'help', age: 0.5, color: '#ff4fd8' });
+    driver.advance(0.125, 1);
+    expect(driver.pings()[0]!.age).toBe(0.625);
     driver.sendPing({ x: 1, y: 2, kind: 'look' });
     expect(t.sent.at(-1)).toEqual({ t: 'ping', x: 1, y: 2, kind: 'look' });
   });

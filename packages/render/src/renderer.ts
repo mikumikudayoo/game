@@ -19,7 +19,8 @@ export interface Ping {
   x: number;
   y: number;
   kind: 'look' | 'help' | 'mine' | 'danger';
-  t: number;
+  /** Elapsed wall-clock seconds since the signal was sent. */
+  age: number;
   color: string;
   label?: string;
 }
@@ -261,7 +262,7 @@ export class Renderer {
     this.nudgeDraw(sim, view);
     this.fx.draw(ctx, view.reducedMotion);
     this.ghost(view);
-    this.pingsDraw(view, now);
+    this.pingsDraw(view);
     ctx.restore();
     this.labels(sim, view);
     this.spotlight(sim, view, now);
@@ -919,13 +920,11 @@ export class Renderer {
     ctx.setLineDash([]);
   }
 
-  private pingsDraw(view: ViewState, now: number): void {
+  private pingsDraw(view: ViewState): void {
     const ctx = this.ctx;
     const z = this.camera.zoom;
     for (const p of view.pings) {
-      const age = now - p.t;
-      if (age > 4) continue;
-      const k = (age % 1);
+      const k = view.reducedMotion ? 0 : p.age % 1;
       ctx.strokeStyle = rgba(p.color, 1 - k);
       ctx.lineWidth = 2 / z;
       ctx.beginPath();

@@ -19,7 +19,7 @@ export interface Driver {
   alpha(): number;
   cursors(): Cursor[];
   pings(): Ping[];
-  sendPing?(p: Omit<Ping, 't' | 'color'>): void;
+  sendPing?(p: Omit<Ping, 'age' | 'color'>): void;
   sendCursor?(x: number, y: number): void;
   status(): string | null;
   dispose(): void;

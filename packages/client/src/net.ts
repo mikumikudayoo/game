@@ -353,13 +353,13 @@ export class NetDriver implements Driver {
   }
 
   pings(): Ping[] {
-    const life = this.opts.pingLife ?? 6;
+    const life = this.opts.pingLife ?? 4;
     return this.pingList
       .filter((p) => this.clock - p.at < life)
-      .map((p) => ({ x: p.x, y: p.y, kind: p.kind, label: p.label, t: this.clock - p.at, color: this.who(p.slot).color }));
+      .map((p) => ({ x: p.x, y: p.y, kind: p.kind, label: p.label, age: this.clock - p.at, color: this.who(p.slot).color }));
   }
 
-  sendPing(p: Omit<Ping, 't' | 'color'>): void {
+  sendPing(p: Omit<Ping, 'age' | 'color'>): void {
     if (this.spectating) return;
     this.link.send({ t: 'ping', x: p.x, y: p.y, kind: p.kind, ...(p.label ? { label: p.label } : {}) });
   }
