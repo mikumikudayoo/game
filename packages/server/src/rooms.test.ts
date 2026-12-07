@@ -302,7 +302,7 @@ describe('quick match', () => {
       await sleep(450);
       expect(srv.hub.rooms.get(info.room.code)!.state).toBe('lobby');
       b.send({ t: 'ready', ready: true });
-      await a.wait(msg => msg.t === 'room' && msg.room.players.length === 2 && msg.room.players.every(member => member.ready));
+      await b.wait(msg => msg.t === 'room' && msg.room.players.length === 2 && msg.room.players.every(member => member.ready));
       a.send({ t: 'start' });
       await a.waitType('start');
     } finally {

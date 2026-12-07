@@ -16,10 +16,10 @@ In another terminal, run `PORT=4173 bun run preview`. Open the web client, go to
 
 1. In Multiplayer, select a campaign level, or enter 1–8 letters or digits to generate a custom map at that level. Select Shared co-op or Seeded race, modifiers, and 2–8 seats.
 2. Choose Create room and give the five-character invitation code to your friends. They enter it under Join by code. Watch reserves a spectator place.
-3. Each player chooses Ready. The host chooses Start. Hold a component on the board to ping it. Teammates see each other's cursor and active crews.
+3. Each player chooses Ready. The host chooses Start. Hold a component on the board to ping it, or open Team ping in its inspector to request help or claim the job. Teammates see each other's cursor, operated components and active crews.
 4. The server keeps a disconnected player's place for 60 seconds. Keep the tab open during a brief connection loss and the client reconnects automatically. A co-op resume receives the current simulation state. A race resume keeps the local run and re-submits a finished replay if needed.
 
-Public matchmaking uses a chosen chapter and mode, fills listed lobbies or groups waiting players for a new seeded map. Public rooms use numbered operator names and structured pings. A private room displays the players' chosen names. Races use the same layout and modifier stack for each entrant. The server replays submissions to verify individual scores. Shared challenge and daily/weekly results are ranked against runs with the same modifier set.
+Public matchmaking uses a chosen chapter and mode, fills listed lobbies or groups waiting players for a new seeded map. Public rooms use numbered operator names and structured pings. A private room displays the players' chosen names. Seated players who have the campaign level open receive campaign wins, stars and capsule rewards. The team score has its own player-count and modifier category. From the result card choose Back to the room. The host can choose the next open campaign level or replay the shift. Every round starts with a new ready check. Races use the same layout and modifier stack for each entrant. The server replays submissions to verify individual scores. Shared challenge and daily/weekly results are ranked against runs with the same modifier set.
 
 ## Hosting
 
@@ -47,8 +47,10 @@ Enter the HTTPS origin in the web or Android client's server setting. Set the ho
 ```sh
 bun test packages/server packages/testkit/src/coop.test.ts packages/client/src/net.test.ts
 bun run build
-bunx playwright install chromium
-bun packages/testkit/src/multiplayer-e2e.ts
+bunx playwright install chromium webkit
+bun packages/testkit/src/multiplayer-e2e.ts --webkit
 ```
 
-The last command runs two separate production browser clients (including an 844×390 touch viewport) and a third observer against an in-memory server on ephemeral ports. It checks conflicting repairs, a dropped socket, snapshot recovery, state hashes, and the shared final score. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if using an existing Chromium installation. Use `GET /api/board?scenario=main:0003&mods=rushhour` for a specific modifier category. Omit `mods` for the standard category of that shift.
+The last command runs two separate production browser clients (including an 844×390 touch viewport) and a third observer against an in-memory server on ephemeral ports. It checks conflicting repairs, teammate cursors and pings, a dropped socket, snapshot recovery, state hashes, the shared final score, party progression, and two independent seeded race results. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if using an existing Chromium installation. Use `GET /api/board?scenario=main:0003&mods=rushhour` for a specific modifier category. Omit `mods` for the standard category of that shift.
+
+With `--webkit`, the guest uses Playwright's WebKit engine and iPhone landscape viewport. Chromium hosts the room. After the multiplayer checks, the guest verifies the Apple icon, launch metadata and manifest, shuts down the web origin, and repairs an incident offline. This tests the web engine and cached app. Use an iPhone or iPad to verify Safari's Share → Add to Home Screen action. Linux CI uses Playwright's system dependencies and a virtual display for WebKit frame scheduling. Set `PLAYWRIGHT_WEBKIT_HEADED=1` to use a display, or `PLAYWRIGHT_WEBKIT_EXECUTABLE` to select an installed binary.

@@ -27,9 +27,12 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bunx --no-install playwright install --with-deps chromium
+      - run: bunx --no-install playwright install --with-deps chromium webkit
       - run: bun run e2e
-      - run: bun packages/testkit/src/multiplayer-e2e.ts
+      - name: Test Chromium and WebKit multiplayer and cached iPhone layout
+        run: xvfb-run -a bun packages/testkit/src/multiplayer-e2e.ts --webkit
+        env:
+          PLAYWRIGHT_WEBKIT_HEADED: '1'
       - run: bun packages/testkit/src/modifier-view-e2e.ts
       - name: Test touch controls, offline community packs and earned rewards
         run: |

@@ -61,10 +61,10 @@ describe('co-op over the network', () => {
   test('two clients stay in lockstep with the server', async () => {
     const a = player('Ada');
     const b = player('Bea');
+    const welcomed = Promise.all([waitFor(a.client, 'welcome'), waitFor(b.client, 'welcome')]);
     a.client.connect();
     b.client.connect();
-    await waitFor(a.client, 'welcome');
-    await waitFor(b.client, 'welcome');
+    await welcomed;
 
     a.client.send({ t: 'create', mode: 'coop', scenarioId: 'main:0012', mods: [], maxPlayers: 4, public: false });
     const room = await waitFor(a.client, 'room');
@@ -96,12 +96,13 @@ describe('co-op over the network', () => {
     // Network throughput and bot intervention are separate assertions. A generated shift
     // may intentionally stay quiet for longer than the throughput sample.
     await sleep(7000);
-    expect(a.sim!.tick).toBeGreaterThan(100);
+    const throughputTick = a.sim!.tick;
     const until = Date.now() + 10000;
     while ((!a.sim!.score.actions || a.sim!.score.actions !== b.sim!.score.actions) && Date.now() < until) {
       await sleep(50);
     }
     clearInterval(loop);
+    expect(throughputTick).toBeGreaterThan(100);
 
     const serverRoom = [...srv.hub.rooms.values()].find((r) => r.info().code === room.room.code)!;
     let compared = 0;
