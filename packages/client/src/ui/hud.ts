@@ -2,10 +2,28 @@
  * Heads-up display: top bar (level, clock, speed, trust, budget, crews),
  * incident feed, objectives, toasts and the tutorial coach.
  */
-import { CrewMode, type Incident, NONE, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
+import { CrewMode, type Incident, LINK_BASE, NONE, type ObjectiveDef, REASON_LABEL, type Ref, type Sim, fmtT } from '@entropy/engine';
 import { glossaryTerm, objectiveHelp } from '@entropy/content';
 import { h, clear, icon } from './dom.ts';
 import { helpMark, rebindPopover, termText } from './help.ts';
+
+/** Locations explicitly named in the goal, independent of any diagnosis hints. */
+export function objectiveRefs(sim: Sim, goal: ObjectiveDef): Ref[] {
+  if (goal.kind === 'renew' || goal.kind === 'protect') {
+    return goal.nodes.flatMap(id => sim.nodeIndex.get(id) ?? []);
+  }
+  if (goal.kind === 'quorum' || (goal.kind === 'recover' && goal.condition === 'majority')) {
+    const cluster = goal.kind === 'quorum' ? goal.cluster : goal.target;
+    return [...new Set((sim.clusters.get(cluster) ?? []).map(id => sim.units[id]!.node))];
+  }
+  if (goal.kind !== 'recover') return [];
+  if (goal.condition === 'line') {
+    const index = sim.linkIndex.get(goal.target);
+    return index === undefined ? [] : [LINK_BASE + index];
+  }
+  const node = sim.nodeIndex.get(goal.target);
+  return node === undefined ? [] : [node];
+}
 
 export interface HudCallbacks {
   menu(): void;
@@ -31,6 +49,7 @@ export class Hud {
   private feedCount = h('span', { class: 'count' });
   private feedSig: string | null = null;
   private feedToggle = h('button', { class: 'feed-toggle', 'aria-expanded': 'true' });
+  private lastGoalRef = NONE;
   private goalList = h('div', { class: 'goal-list' });
   private objectives = h('section', { class: 'objectives panel', 'aria-label': 'Objectives' });
   private objSig: string | null = null;
@@ -179,11 +198,22 @@ export class Hud {
     this.objectives.hidden = !sim.objectives.length;
     clear(this.goalList);
     for (const o of sim.objectives) {
+      const refs = objectiveRefs(sim, o.def);
+      const locate = refs.length ? h('button', {
+        class: 'goal-locate',
+        'aria-label': refs.length === 1 ? `Locate ${sim.refName(refs[0]!)}` : `Locate next site for ${o.label}`,
+        title: refs.length === 1 ? 'Show on map' : 'Show next site',
+        onclick: () => {
+          this.lastGoalRef = refs[(refs.indexOf(this.lastGoalRef) + 1) % refs.length]!;
+          this.cb.focus(this.lastGoalRef);
+        },
+      }, icon('target')) : null;
       this.goalList.append(
         h('div', { class: o.done ? 'done' : o.failed ? 'failed' : '' },
           h('span', { class: 'mark' }, o.done ? '✓' : o.failed ? '✕' : '◇'),
           h('span', null, ...termText(o.label, sim.def.mechanics)),
           objectiveHelp(o.def.kind) ? helpMark(`obj:${o.def.kind}`, `About objective: ${o.label}`, objectiveHelp(o.def.kind)!) : null,
+          locate,
           h('span', { class: 'prog' }, o.def.kind === 'uptime' || o.def.kind === 'protect' ? `${Math.round(o.progress * 100)}%` : o.done ? 'done' : ''),
         ),
       );

@@ -243,6 +243,8 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .objectives .prog { margin-left: auto; font-family: var(--mono); color: var(--dim); }
 
 .goal-toggle { display: none; align-items: center; gap: 8px; padding: 0 12px; min-height: 40px; color: var(--text); }
+.goal-locate { display: grid; place-items: center; height: 36px; min-width: 36px; color: var(--accent); }
+.goal-locate svg { width: 18px; height: 18px; }
 .goal-toggle svg { width: 17px; height: 17px; color: var(--accent); }
 .clock-row, .callsign, .milestone { display: flex; align-items: center; gap: 6px; }
 .hud-badge, .callsign span { color: var(--accent); font: 600 9px var(--mono); letter-spacing: .04em; }
