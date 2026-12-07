@@ -21,7 +21,7 @@ export const EVENT_MECHANICS: Record<EventDef['kind'], string[]> = {
   message: [],
   trip: ['power'],
   heatwave: ['power', 'cooling'],
-  surge: ['routing'],
+  surge: ['basics'],
   deploy: ['memory'],
   leak: ['memory'],
   gpsLoss: ['time'],
@@ -79,7 +79,11 @@ export function checkIntroOrder(def: ScenarioDef, level: number, allowed: readon
     if (k && !active.has(k.mechanic)) add(`link kind ${l.kind}`, k.mechanic);
   }
   for (const e of def.events) {
-    const need = EVENT_MECHANICS[e.kind] ?? [];
+    // A general surge multiplies the demand for the services already on the
+    // map. A service-specific surge also requires that service's mechanic.
+    const service = e.kind === 'surge' && e.svc ? reg.services.get(e.svc) : undefined;
+    if (e.kind === 'surge' && e.svc && !service) add(`surge for unknown service ${e.svc}`, 'registered service');
+    const need = service ? [service.mechanic] : EVENT_MECHANICS[e.kind];
     if (need.length && !need.some((m) => active.has(m))) add(`event ${e.kind} at ${e.t}s`, need.join(' or '));
   }
   for (const o of def.objectives) {

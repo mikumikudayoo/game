@@ -71,7 +71,8 @@ async function main(): Promise<void> {
   const keys: string[] = [];
   for (let k = 0; k < days; k++) keys.push(dayKey(new Date(start.getTime() + k * 86400000)));
   for (let k = 0; k < weeks; k++) keys.push(weekKey(new Date(start.getTime() + k * 7 * 86400000)));
-  const todo = [...new Set(keys)].filter((k) => (k.includes('W') ? data.weekly[k] : data.daily[k]) === undefined || args.includes('--all'));
+  const selected = opt('keys')?.split(',').filter(Boolean) ?? keys;
+  const todo = [...new Set(selected)].filter((k) => (k.includes('W') ? data.weekly[k] : data.daily[k]) === undefined || args.includes('--all'));
   const chunks: string[][] = Array.from({ length: jobs }, () => []);
   todo.forEach((k, j) => chunks[j % jobs]!.push(k));
   let done = 0;

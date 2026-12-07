@@ -75,6 +75,9 @@ function pickTwists(def: ScenarioDef, rng: Rng, count: number, maxWeight: number
     if (out.length >= count) break;
     const w = MODIFIERS.find((m) => m.id === id)!.weight;
     if (spent + w > budget) continue;
+    // Draw from the same shuffle so only shifts which rolled this untaught
+    // mechanic need a different twist. Obsolete Hardware activates wear.
+    if (id === 'obsolete' && !def.mechanics.includes('wear')) continue;
     if (!checkModifiers([...out, id], def.mechanics).ok) continue;
     out.push(id);
     spent += w;

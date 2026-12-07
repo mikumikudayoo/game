@@ -15,6 +15,14 @@ describe('introduction order', () => {
     }
   });
 
+  test('generic demand surges can affect early voice service, and named services require their introduction', () => {
+    const def = loadLevel(1);
+    const surge = { kind: 'surge' as const, t: 3, region: -1, dur: 15, mult: 1.2 };
+    expect(checkIntroOrder({ ...def, events: [surge, { ...surge, svc: 'voice' }] }, 1)).toEqual([]);
+    expect(checkIntroOrder({ ...def, events: [{ ...surge, svc: 'web' }] }, 1)).toHaveLength(1);
+    expect(checkIntroOrder({ ...def, events: [{ ...surge, svc: 'unknown' }] }, 1)).toHaveLength(1);
+  });
+
   test('generated levels only use systems introduced by then (every 9th level)', () => {
     for (let n = 2; n < MAIN_LEVELS; n += 9) {
       const e = levelEntry(n);

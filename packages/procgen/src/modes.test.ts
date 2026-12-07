@@ -53,6 +53,15 @@ describe('mode gating', () => {
     }
   });
 
+  test('dated twists respect the wear introduction throughout the published daily horizon', () => {
+    const start = Date.UTC(2026, 11, 7);
+    for (let k = 0; k < 400; k++) {
+      const date = new Date(start + k * 86400000).toISOString().slice(0, 10);
+      const plan = dailyPlan(date);
+      if (plan.mods.includes('obsolete')) expect(mechanicsAt(plan.n)).toContain('wear');
+    }
+  });
+
   test('weekly shifts are gated like the campaign level they use', () => {
     const p = weeklyPlan('2026-W49');
     expect(modeLock('weekly:2026-W49', upTo(p.n))).toBeNull();

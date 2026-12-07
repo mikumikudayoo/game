@@ -10,14 +10,13 @@
  *   bun packages/tools/src/levels.ts export 1-20 --id my-pack --name "My pack" [--out pack.json]
  *   bun packages/tools/src/levels.ts import pack.json          validate a community pack
  *   bun packages/tools/src/levels.ts modes [--days 30] [--weeks 8] [--start 2026-12-07]
- *                                                     run the reference controller on upcoming
- *                                                     daily and weekly shifts, with their twists
+ *   bun packages/tools/src/levels.ts modes --keys 2026-12-07,2026-W50 --report modes.jsonl
  *
  * Everything here works on plain data; nothing in a level or pack is executed.
  */
-import { registry, type ScenarioDef } from '@entropy/engine';
-import { CASUAL, dailyLevel, dayKey, exportPack, loadLevel, loadPack, type ModeLevel, runBot, validateQuiet, weekKey, weeklyLevel } from '@entropy/procgen';
-import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { applyModifierTransforms, checkModifiers, registry, type ScenarioDef } from '@entropy/engine';
+import { CASUAL, checkIntroOrder, dailyLevel, dailyPlan, dayKey, exportPack, loadLevel, loadPack, runBot, validateQuiet, weekKey, weeklyLevel, weeklyPlan } from '@entropy/procgen';
+import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [cmd, target, ...rest] = process.argv.slice(2);
@@ -179,28 +178,46 @@ async function main(): Promise<void> {
       return;
     }
     case 'modes': {
-      const start = new Date(`${opt('start') ?? dayKey()}T12:00:00Z`);
-      const days = Number(opt('days') ?? 30);
-      const weeks = Number(opt('weeks') ?? 8);
+      const selected = opt('keys');
+      let keys: string[];
+      if (selected !== undefined) {
+        keys = selected.split(',');
+      } else {
+        const start = new Date(`${opt('start') ?? dayKey()}T12:00:00Z`).getTime();
+        const days = Number(opt('days') ?? 30);
+        const weeks = Number(opt('weeks') ?? 8);
+        if (![days, weeks].every((n) => Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid date counts');
+        keys = [
+          ...Array.from({ length: days }, (_, i) => dayKey(new Date(start + i * 86400000))),
+          ...Array.from({ length: weeks }, (_, i) => weekKey(new Date(start + i * 7 * 86400000))),
+        ];
+      }
+      if (!keys.length || new Set(keys).size !== keys.length) throw new Error('Provide a nonempty list of unique date keys');
+      const report = opt('report');
+      if (report) writeFileSync(report, '');
       let bad = 0;
-      const check = (label: string, m: ModeLevel) => {
-        const t0 = performance.now();
-        const q = validateQuiet(m.def);
-        const e = runBot(m.def, { mods: m.mods });
-        const idle = runBot(m.def, { mods: m.mods, apm: 0 });
-        const ok = q.ok && e.status === 'won' && idle.status === 'lost';
-        if (!ok) bad++;
-        console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} n=${m.def.level} [${m.mods.join(',')}] expert=${e.status}/${e.trust} up${e.uptime} idle=${idle.status} quiet=${q.ok ? 'ok' : q.errors.join(';')} ${Math.round(performance.now() - t0)}ms`);
-      };
-      for (let k = 0; k < days; k++) {
-        const d = dayKey(new Date(start.getTime() + k * 86400000));
-        check(`daily:${d}`, dailyLevel(d));
+      for (const key of keys) {
+        const weekly = key.includes('W');
+        const plan = weekly ? weeklyPlan(key) : dailyPlan(key);
+        const { def, mods } = weekly ? weeklyLevel(key) : dailyLevel(key);
+        // The baseline excludes each twist's designed faults and penalties.
+        // Play and intro-order checks include the exact published twists.
+        const quiet = validateQuiet(def);
+        const compatibility = checkModifiers(mods, def);
+        const order = checkIntroOrder(applyModifierTransforms(def, mods), plan.n);
+        const expert = runBot(def, { mods });
+        const casual = runBot(def, { ...CASUAL, mods });
+        const idle = runBot(def, { mods, apm: 0 });
+        const problems = [...quiet.errors, ...compatibility.errors, ...order.map((o) => `${o.what} needs ${o.needs}`)];
+        if (expert.status !== 'won') problems.push(`expert ${expert.status}`);
+        if (idle.status !== 'lost') problems.push(`idle ${idle.status}`);
+        if (problems.length) bad++;
+        const row = { key, level: plan.n, mods, attempt: plan.attempt, intensity: plan.intensity, checked: plan.checked,
+          quiet, compatibility, order, expert, casual, idle, problems };
+        if (report) appendFileSync(report, JSON.stringify(row) + '\n');
+        console.log(`${problems.length ? 'FAIL' : 'ok  '} ${def.id} n=${plan.n} [${mods.join(',')}] expert=${expert.status} casual=${casual.status} idle=${idle.status} ${problems.join('; ')}`);
       }
-      for (let k = 0; k < weeks; k++) {
-        const w = weekKey(new Date(start.getTime() + k * 7 * 86400000));
-        check(`weekly:${w}`, weeklyLevel(w));
-      }
-      console.log(`${days + weeks - bad}/${days + weeks} healthy shifts with an expert win and idle loss`);
+      console.log(`${keys.length - bad}/${keys.length} healthy shifts with an expert win and idle loss`);
       process.exitCode = bad ? 1 : 0;
       return;
     }
