@@ -89,6 +89,21 @@ interface Ctx {
   plants: string[];
   srlgs: string[];
   focus: Record<string, string>;
+  /** consumers cut off per link/node, computed on demand */
+  impact?: ReturnType<typeof analyseImpact>;
+}
+
+/** Links matching a filter, least disruptive first (but still felt somewhere). */
+function gentleLinks(c: Ctx, keep: (id: string) => boolean): string[] {
+  c.impact ??= analyseImpact(c.b.def);
+  const imp = c.impact.link;
+  return c.cuttable.filter(keep).sort((a, b) => {
+    const ia = imp.get(a) ?? 0;
+    const ib = imp.get(b) ?? 0;
+    // felt but small beats nothing-happens beats everything-goes-dark
+    const score = (x: number) => (x === 0 ? 1000 : x);
+    return score(ia) - score(ib) || (a < b ? -1 : 1);
+  });
 }
 
 const pad = (n: number, w = 4) => String(n).padStart(w, '0');
@@ -551,6 +566,12 @@ function lessonEvent(c: Ctx, m: string, variant: number, t: number): EventDef | 
     case 'priority':
     case 'backup':
     case 'blackstart': {
+      // the repeat hits another plant if there is one; otherwise a power line, so a one-plant
+      // town is not blacked out three times in two minutes
+      if (variant > 0 && c.plants.length < 2) {
+        const lines = gentleLinks(c, (l) => l.startsWith('power-'));
+        if (lines.length) return { t, kind: 'cut', link: lines[(variant - 1) % Math.min(3, lines.length)]! };
+      }
       const p = c.plants[variant % Math.max(1, c.plants.length)];
       return p ? { t, kind: 'trip', node: p } : null;
     }
@@ -613,8 +634,9 @@ function lessonSchedule(c: Ctx, duration: number): EventDef[] {
     const d = lessonEvent(c, m, 2, t3 + 4 + k * 6);
     for (const e of [a, b, d]) if (e) ev.push(e);
   });
-  // the familiar half of the combination beat
-  if (c.cuttable.length) ev.push({ t: t3, kind: 'cut', link: c.cuttable[rng.int(c.cuttable.length)]! });
+  // the familiar half of the combination beat: an ordinary line fault, small enough to read
+  const familiar = gentleLinks(c, (l) => !l.startsWith('power-'));
+  if (familiar.length) ev.push({ t: t3, kind: 'cut', link: familiar[rng.int(Math.min(3, familiar.length))]! });
   return ev.filter((e) => e.t > 0 && e.t < duration - 6).sort((a, b) => a.t - b.t);
 }
 
@@ -682,7 +704,9 @@ function schedule(c: Ctx, duration: number): EventDef[] {
 
 function objectives(c: Ctx): ObjectiveDef[] {
   const { d, rng } = c;
-  const out: ObjectiveDef[] = [{ kind: 'uptime', target: Math.round(Math.min(0.93, Math.max(0.6, 0.72 + d * 0.16 + c.k * 0.02)) * 100) / 100 }];
+  // a lesson is judged gently: the point is to see the new system fail and come back
+  const lesson = c.kind === 'intro' && c.n > 1 ? 0.08 : 0;
+  const out: ObjectiveDef[] = [{ kind: 'uptime', target: Math.round(Math.min(0.93, Math.max(0.6, 0.72 + d * 0.16 + c.k * 0.02 - lesson)) * 100) / 100 }];
   const hosp = c.regions.flatMap((r) => r.hospitals);
   // protecting hospitals is only a hard requirement once they have backup generators to protect them with
   if (hosp.length) out.push({ kind: 'protect', nodes: hosp, min: Math.round((0.6 + d * 0.1) * 100) / 100, grace: Math.round(15 - d * 6), primary: c.M.has('backup') });

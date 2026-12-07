@@ -17,7 +17,7 @@
  * A level that fails a check is a candidate for a handcrafted lesson.
  */
 import { type Action, createGame, Reason, type Sim } from '@entropy/engine';
-import { Bot, EXPERT, introducedAt, levelEntry, loadLevel, runBot } from '@entropy/procgen';
+import { Bot, EXPERT, introducedAt, loadLevel, runBot } from '@entropy/procgen';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: number) => {
@@ -144,7 +144,7 @@ const from = opt('from', 2);
 const to = opt('to', 1000);
 const rows: Row[] = [];
 for (let n = from; n <= to; n++) {
-  if (!introducedAt(n).length || levelEntry(n).source.type === 'handcrafted') continue;
+  if (!introducedAt(n).length || n === 1) continue;
   const r = check(n);
   rows.push(r);
   const bad = !r.fired || !r.evidence || !r.isolated || r.expert !== 'won' || r.idle === 'won';
