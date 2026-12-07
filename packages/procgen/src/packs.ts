@@ -57,6 +57,7 @@ export function loadPack(json: string, opts: { quiet?: boolean } = {}): PackRepo
   const r = raw as Record<string, unknown>;
   if (r.format !== PACK_FORMAT) errors.push(`unsupported pack format ${String(r.format)}`);
   const id = typeof r.id === 'string' && PACK_ID.test(r.id) ? r.id : '';
+  if (r.version !== undefined && (!Number.isSafeInteger(r.version) || Number(r.version) < 1)) errors.push('version must be a positive integer');
   if (!id) errors.push('pack id must be 2-41 lowercase letters, digits or dashes');
   if (!Array.isArray(r.levels) || r.levels.length === 0) errors.push('pack has no levels');
   else if (r.levels.length > PACK_LIMITS.levels) errors.push(`pack has more than ${PACK_LIMITS.levels} levels`);

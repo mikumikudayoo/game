@@ -6,10 +6,11 @@ import { createGame, type ReplayData, type ScenarioDef, type Sim, checkModifiers
 import { Renderer, defaultView } from '@entropy/render';
 import { datacenter, lookOf } from '@entropy/content';
 import {
-  dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, modeLock, newSeed, previewLevel,
+  dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, MAIN, modeLock, newSeed, previewLevel,
   resolveScenario, sandboxLevel, weeklyLevel,
 } from '@entropy/procgen';
 import type { RaceStanding, SavedReplay, ServerMsg } from '@entropy/protocol';
+import { communityScenario, communityScreen } from './community.ts';
 import { campaignScreen } from './ui/campaign.ts';
 import { capsuleScreen } from './ui/capsules.ts';
 import { modesScreen, type ModesState } from './ui/modes.ts';
@@ -172,7 +173,7 @@ export class App {
           h('p', { class: 'note' }, `${s.name} · ${totalStars} ★ · ${s.stats.won} shifts survived`),
         ),
         h('nav', { class: 'menu panel', 'aria-label': 'Main menu' },
-          item('play', 'Campaign', '1000 shifts', () => this.levels(), true),
+          item('play', 'Campaign', `${MAIN.count} shifts`, () => this.levels(), true),
           item('calendar', 'Modes', 'daily, endless, sandbox', () => this.modes()),
           item('users', 'Multiplayer', 'co-op and races', () => this.multiplayer()),
           item('capsule', 'Locker', s.capsules.tokens ? `${s.capsules.tokens} capsule${s.capsules.tokens > 1 ? 's' : ''} to open` : 'cosmetics', () => this.locker()),
@@ -215,17 +216,18 @@ export class App {
     this.endGame();
     this.startAttract();
     this.show(modesScreen({
+      community: () => this.show(communityScreen(() => this.modes(), (def) => this.play(def, [], 'quick'))),
       back: () => this.title(),
       daily: (day) => this.prepare('Preparing today\'s shift…', () => { const m = dailyLevel(day); this.play(m.def, m.mods, 'daily'); }),
       weekly: (wk) => this.prepare('Preparing this week\'s crisis…', () => { const m = weeklyLevel(wk); this.play(m.def, m.mods, 'weekly'); }),
       endless: (c) => this.prepare('Drawing a new map…', () => this.play(endlessLevel(c, newSeed()), [], 'endless')),
       sandbox: (c) => this.prepare('Drawing a new map…', () => this.play(sandboxLevel(c, newSeed()), [], 'sandbox')),
       challenge: (code) => this.challenge(code),
-      makeChallenge: (n, mods) => {
-        this.modesState = { draftLevel: n, draftMods: mods };
+      makeChallenge: (n, mods, seed) => {
+        this.modesState = { draftSeed: seed, draftLevel: n, draftMods: mods };
         const mech = previewLevel(n).mechanics;
         this.show(modPicker(mods, { mechanics: mech, rankedOnly: true, title: `Challenge · level ${n}` }, (m) => {
-          this.modesState = { draftLevel: n, draftMods: m };
+          this.modesState = { draftSeed: seed, draftLevel: n, draftMods: m };
           this.modes();
         }, () => this.modes()));
       },
@@ -481,9 +483,10 @@ export class App {
   }
 
   private watch(r: SavedReplay): void {
-    this.prepare('Loading the replay…', () => {
+    this.prepare('Loading the replay…', async () => {
       const data = r.data as ReplayData;
-      const m = resolveScenario(r.scenarioId);
+      const packDef = await communityScenario(r.scenarioId).catch(() => null);
+      const m = packDef ? { def: packDef } : resolveScenario(r.scenarioId);
       if (!m || !data?.actions) {
         this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'alertdialog' },
           h('h1', null, 'Cannot play this replay'),
@@ -580,6 +583,7 @@ export class App {
         }
       }
     }
+    if (r.def.tags?.includes('community')) tokens = 0;
     s.capsules.tokens += tokens;
     s.replays.unshift({ id: `${Date.now().toString(36)}`, scenarioId: r.def.id, title: r.def.title, date: Date.now(), score: r.score.total, status: r.status, data: r.replay, fingerprint: defFingerprint(r.def) });
     s.replays = s.replays.slice(0, 20);
@@ -639,7 +643,7 @@ export class App {
         campaign
           ? h('button', { class: 'btn', onclick: () => this.levels(r.def.level) }, 'Campaign')
           : h('button', { class: 'btn', onclick: () => this.modes() }, 'Modes'),
-        campaign && won && r.def.level ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
+        campaign && won && r.def.level && r.def.level < MAIN.count ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
         endless ? h('button', { class: 'btn primary', onclick: () => this.prepare('Drawing a new map…', () => this.play(endlessLevel(Number(r.def.id.split(':')[1]), newSeed()), [], 'endless')) }, icon('infinity'), 'New map') : null,
         h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay, onQuit: () => this.results(r), onEnd: () => this.results(r) }) }, icon('film'), 'Watch replay'),
         h('button', { class: `btn${won || endless ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode, { quickStart: true }) }, icon('reboot'), endless ? 'Same map' : won ? 'Replay' : 'Retry'),

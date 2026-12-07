@@ -15,6 +15,10 @@ const server = Bun.serve({
   routes: { '/': index },
   async fetch(req) {
     const path = new URL(req.url).pathname;
+    if (path === '/pack-worker.js') {
+      const result = await Bun.build({ entrypoints: [join(pub, '../src/pack-worker.ts')], target: 'browser' });
+      return result.success ? new Response(result.outputs[0], { headers: { 'content-type': 'text/javascript' } }) : new Response('Worker build failed', { status: 500 });
+    }
     if (path.includes('..')) return new Response('bad path', { status: 400 });
     const f = Bun.file(join(pub, path));
     if (await f.exists()) return new Response(f);

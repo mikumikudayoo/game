@@ -256,7 +256,7 @@ export function encodeChallenge(c: Challenge): string {
       src = `L${Number(a)}`;
       break;
     case 'custom':
-      src = `G${Number(a)}${b!.toUpperCase()}`;
+      src = `G${Number(a)}_${b!.toUpperCase()}`;
       break;
     case 'daily':
       src = `D${a!.replace(/-/g, '')}`;
@@ -284,17 +284,17 @@ export function decodeChallenge(code: string): DecodedChallenge {
   if (parts.length > 3) return fail('Too many parts in the code');
   let id: string;
   let m: RegExpExecArray | null;
-  if ((m = /^L(\d{1,4})$/.exec(src))) {
+  if ((m = /^L(\d+)$/.exec(src))) {
     const n = Number(m[1]);
     if (n < 1 || n > MAIN_LEVELS) return fail(`There is no level ${n}`);
     id = `main:${String(n).padStart(4, '0')}`;
-  } else if ((m = /^G(\d{1,4})([A-Z0-9]{1,8})$/.exec(src))) {
+  } else if ((m = /^G(\d+)_([A-Z0-9]{1,8})$/.exec(src) ?? /^G(\d{1,4})([A-Z0-9]{1,8})$/.exec(src))) {
     const n = Number(m[1]);
     if (n < 1 || n > MAIN_LEVELS) return fail(`There is no level ${n}`);
     id = `custom:${String(n).padStart(4, '0')}:${m[2]!.toLowerCase()}`;
   } else if ((m = /^D(\d{4})(\d{2})(\d{2})$/.exec(src))) {
     id = `daily:${m[1]}-${m[2]}-${m[3]}`;
-    if (Number.isNaN(Date.parse(id.slice(6)))) return fail('Not a real date');
+    if (Number.isNaN(Date.parse(id.slice(6))) || dayKey(new Date(id.slice(6))) !== id.slice(6)) return fail('Not a real date');
   } else if ((m = /^W(\d{4})W(\d{2})$/.exec(src))) {
     if (Number(m[2]) < 1 || Number(m[2]) > 53) return fail('Not a real week');
     id = `weekly:${m[1]}-W${m[2]}`;
@@ -344,6 +344,9 @@ export function modeLock(id: string, wonLevel: (n: number) => boolean): number |
 
 /** Stable, cheap fingerprint of a definition, to notice when a rebuilt level differs from a recording. */
 export function defFingerprint(def: ScenarioDef): number {
-  return hashString(JSON.stringify([def.nodes.length, def.links.length, def.events.length, def.seed, def.duration, def.genVersion ?? 0]));
+  // Object keys can arrive in another order after export or import.
+  return hashString(JSON.stringify(def, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]])) : value));
 }
 

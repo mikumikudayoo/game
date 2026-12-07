@@ -15,8 +15,9 @@ await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
 const res = await Bun.build({
-  entrypoints: [join(root, 'index.html')],
+  entrypoints: [join(root, 'index.html'), join(root, 'src/pack-worker.ts')],
   outdir: out,
+  root,
   minify: true,
   sourcemap: 'linked',
   target: 'browser',

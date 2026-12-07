@@ -15,6 +15,7 @@ import { modNames } from './modpicker.ts';
 
 export interface ModesCallbacks {
   back(): void;
+  community(): void;
   daily(day: string): void;
   weekly(week: string): void;
   endless(chapter: number): void;
@@ -22,12 +23,13 @@ export interface ModesCallbacks {
   /** play a decoded challenge code */
   challenge(code: string): void;
   /** open the modifier picker for a code being made, then come back */
-  makeChallenge(level: number, mods: string[]): void;
+  makeChallenge(level: number, mods: string[], seed: string): void;
 }
 
 export interface ModesState {
   /** the challenge being assembled, kept while the picker is open */
   draftLevel?: number;
+  draftSeed?: string;
   draftMods?: string[];
 }
 
@@ -70,6 +72,21 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
       h('button', { class: 'btn primary', disabled: lock ? true : undefined, onclick: () => { audio.click(); kind === 'daily' ? cb.daily(today) : cb.weekly(week); } }, icon('play'), lock ? 'Not open yet' : 'Play'),
     );
   };
+
+  const archiveDate = h('input', { type: 'date', value: today, max: today, 'aria-label': 'Shift archive date' });
+  const archiveMessage = h('p', { class: 'note', role: 'status' });
+  const fromArchive = (weekly: boolean) => {
+    const day = archiveDate.value;
+    if (!day || day > today) { archiveMessage.textContent = 'Choose today or an earlier date.'; return; }
+    const week = weekKey(new Date(day + 'T12:00:00Z'));
+    const plan = weekly ? weeklyPlan(week) : dailyPlan(day);
+    const lock = unmetIntro(plan.n, wonLevel);
+    if (lock) { archiveMessage.textContent = opensAt(lock); return; }
+    if (weekly) cb.weekly(week); else cb.daily(day);
+  };
+  const archive = h('section', { class: 'panel card' }, h('h3', null, 'Shift archive'), archiveDate,
+    h('div', { class: 'row-buttons' }, h('button', { class: 'btn', onclick: () => fromArchive(false) }, 'Play daily'),
+      h('button', { class: 'btn', onclick: () => fromArchive(true) }, 'Play weekly')), archiveMessage);
 
   // ---------------------------------------------------------------- endless / sandbox
   const chapterSelect = (label: string, id: string) => {
@@ -130,6 +147,8 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
   codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') playCode(); });
 
   const levelIn = h('input', { type: 'number', id: 'code-level', min: '1', max: String(Math.max(...open)), value: String(st.draftLevel ?? nextLevel(won)), inputmode: 'numeric' }) as HTMLInputElement;
+  const seedIn = h('input', { type: 'text', id: 'code-seed', value: st.draftSeed ?? '', placeholder: 'Campaign layout',
+    maxlength: 8, autocapitalize: 'none', spellcheck: 'false' });
   const draftMods = st.draftMods ?? [];
   const made = h('div', { class: 'made' });
   const showMade = () => {
@@ -144,7 +163,13 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
       made.append(h('p', { class: 'note bad' }, opensAt(lock)));
       return;
     }
-    const code = encodeChallenge({ id: levelId(n), mods: draftMods });
+    const seed = seedIn.value.trim().toLowerCase();
+    if (seed && !/^[a-z0-9]{1,8}$/.test(seed)) {
+      made.append(h('p', { class: 'note bad' }, 'Use up to eight letters or digits for the map seed.'));
+      return;
+    }
+    const id = seed ? `custom:${String(n).padStart(4, '0')}:${seed}` : levelId(n);
+    const code = encodeChallenge({ id, mods: draftMods });
     const copy = h('button', { class: 'btn', onclick: async () => {
       try {
         await navigator.clipboard.writeText(code);
@@ -159,6 +184,7 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     );
   };
   levelIn.addEventListener('input', showMade);
+  seedIn.addEventListener('input', showMade);
   showMade();
   const challenge = h('section', { class: 'card panel mode-card wide' },
     h('div', { class: 'meta' }, 'Compare runs'),
@@ -169,8 +195,9 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
     h('div', { class: 'field' },
       h('label', { for: 'code-level' }, 'Make one from level'),
       levelIn,
-      h('button', { class: 'btn', onclick: () => { audio.click(); cb.makeChallenge(Math.round(Number(levelIn.value)) || 1, draftMods); } }, 'Modifiers…'),
+      h('button', { class: 'btn', onclick: () => { audio.click(); cb.makeChallenge(Math.round(Number(levelIn.value)) || 1, draftMods, seedIn.value); } }, 'Modifiers…'),
     ),
+    h('div', { class: 'field' }, h('label', { for: 'code-seed' }, 'Map seed (optional)'), seedIn),
     made,
   );
 
@@ -182,7 +209,8 @@ export function modesScreen(cb: ModesCallbacks, st: ModesState = {}): HTMLElemen
       h('span', { class: 'chip' }, `${MAIN.count} campaign levels`),
     ),
     h('div', { class: 'screen-body' },
-      h('div', { class: 'grid modes-grid' }, shiftCard('daily'), shiftCard('weekly'), endless, sandbox, challenge),
+      h('div', { class: 'grid modes-grid' }, shiftCard('daily'), shiftCard('weekly'), endless, sandbox, challenge, archive),
+      h('button', { class: 'btn', onclick: cb.community }, 'Community packs'),
       h('p', { class: 'note center' }, 'Daily and weekly shifts are optional. Skipping a day costs nothing.'),
     ),
   );

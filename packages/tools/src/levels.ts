@@ -125,8 +125,10 @@ async function main(): Promise<void> {
     case 'export': {
       const id = opt('id') ?? 'my-pack';
       const name = opt('name') ?? id;
-      const defs = range(target).map((n) => loadLevel(n));
-      const json = exportPack({ id, name, author: opt('author') ?? 'unknown', version: 1, description: opt('description') ?? '' }, defs);
+      const defs = target?.endsWith('.json') ? [await levelFrom(target)] : range(target).map((n) => loadLevel(n));
+      const json = exportPack({ id, name, author: opt('author') ?? 'unknown', version: Number(opt('version') ?? 1), description: opt('description') ?? '' }, defs);
+      const checked = loadPack(json, { quiet: true });
+      if (!checked.ok) throw new Error([...checked.errors, ...checked.levels.flatMap((l) => l.result.errors)].join('; '));
       const file = opt('out') ?? `${id}.json`;
       await Bun.write(file, json);
       console.log(`wrote ${defs.length} level(s) to ${file}`);

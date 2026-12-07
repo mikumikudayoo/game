@@ -160,26 +160,20 @@ export function levelNumber(id: string): number | null {
 export function unlockedLevels(won: (id: string) => boolean, m: CampaignManifest = MAIN, upTo = m.count): Set<number> {
   const out = new Set<number>();
   const wonN = (n: number) => won(levelId(n, m.id));
-  let chapterWins = 0;
-  let chapterId = 0;
-  for (let n = 1; n <= upTo; n++) {
-    const ch = chapterOf(n);
-    if (ch.id !== chapterId) {
-      if (n > 1) {
-        const prev = chapterOf(n - 1);
-        const total = prev.to - prev.from + 1;
-        const crisisWon = wonN(prev.to);
-        if (!crisisWon && chapterWins < Math.ceil(total * 0.75)) break;
-      }
-      chapterId = ch.id;
-      chapterWins = 0;
+  let previous: ChapterDef | undefined;
+  for (const chapter of m.chapters) {
+    if (previous) {
+      let wins = 0;
+      for (let n = previous.from; n <= previous.to; n++) if (wonN(n)) wins++;
+      if (!wonN(previous.to) && wins < Math.ceil((previous.to - previous.from + 1) * 0.75)) break;
+      if (Object.values(previous.intro).some((n) => !wonN(n))) break;
     }
-    let open = n === 1 || wonN(n - 1);
-    if (!open && n > 2 && out.has(n - 1) && wonN(n - 2) && levelKind(n - 1) !== 'intro') open = true;
-    if (!open && n > 1 && ch.from === n) open = true; // first level of an opened chapter
-    if (!open) break;
-    out.add(n);
-    if (wonN(n)) chapterWins++;
+    for (let n = chapter.from; n <= Math.min(chapter.to, upTo, m.count); n++) {
+      const skip = n > chapter.from + 1 && out.has(n - 1) && wonN(n - 2) && m.entry(n - 1).kind !== 'intro';
+      if (n === chapter.from || wonN(n) || wonN(n - 1) || skip) out.add(n);
+    }
+    previous = chapter;
+    if (chapter.to >= upTo) break;
   }
   return out;
 }
