@@ -1,19 +1,12 @@
-# Onboarding: how ENTROPY teaches
+# How ENTROPY teaches
 
 This document is for developers and designers. It describes how the player learns the game, which code does what, and what to change when a new mechanic is added.
 
 ## Principle
 
-There is no tutorial campaign and no mandatory reading. The campaign teaches. Each new system appears in its own level, on a small map, with nothing else going on. The first failure of a new system is the lesson.
+The first shift opens on one telephone exchange, three districts and a crew. When one line breaks, phones at that end go quiet. Selecting the line opens its inspector and places the repair command beside it. The crew moves across the board, restores the connection and returns service to the district. The second cut tests the same decision on a different line.
 
-Help exists, but the player opens it. The game never shows help text unasked. Hints appear on the board only after the player has done nothing for a while, and they are wordless.
-
-Four mechanisms do the teaching:
-
-1. Introduction order. A mechanic is switched on at one level and stays on after that (`chapters.ts`).
-2. Lesson levels. The level that introduces a mechanic is built as a short, small, readable lesson (`generate.ts`, `manifest.ts`, `content/src/scenarios/`).
-3. Nudges. If the player stalls on a problem, the board points at it (`client/src/nudge.ts`).
-4. Optional help and retry. Help opens from a "?" when the player asks. A lost early shift can be rewound (`content/src/help*.ts`, `client/src/rewind.ts`).
+Later introductions give players a familiar grid and one new system to understand. Faults can propagate through earlier systems. Recovering from those consequences is part of the lesson. The campaign uses short shift briefings, incident feedback, wordless cues and optional reference material.
 
 ## Introduction order
 
@@ -49,26 +42,21 @@ Chapters 10 to 12 introduce nothing. They reuse the mechanics of the chapters be
 
 ### Generated intro levels
 
-`generateLevel` in `packages/procgen/src/generate.ts` builds an intro level as a lesson. Four settings differ from an ordinary level of the same chapter:
+`generateLevel` in `packages/procgen/src/generate.ts` builds an intro level as a lesson. It uses the chapter’s low end for map size and difficulty, a reduced pressure setting, at least 110 seconds and full diagnosis hints by default. Previously introduced systems still operate. Players must keep service up and meet the lesson’s named objective.
 
-- Map size. The level uses the chapter's smallest region count. It has a 20 percent chance of one more region if the chapter spans several.
-- Difficulty. `d` is the lower of the level's difficulty and the chapter's starting difficulty plus 0.02.
-- Pressure. The pressure value is 0.15 lower than normal.
-- Duration. At least 110 s.
+Most generated lessons schedule the first fault at 10–13 seconds and repeat it near 42 percent of shift time. Near 70 percent, a familiar line can fail first, followed four seconds later by the new fault. Some mechanics need a different setup. The consensus lesson removes two members together. The certificate and key lessons start with an expiring credential or a worn key. The next three ordinary levels can draw supported events from the recently introduced mechanic.
 
-Hints are `full` on every intro level. The uptime objective is 0.08 lower than the normal target for that difficulty.
+The goal checks the resulting equipment or service state. For example:
 
-`lessonSchedule` puts the events in three beats (`lessonEvent` builds each one):
+| Level | What the shift tests |
+|---|---|
+| 51 | Restore the named core router after it fails. |
+| 248 | Get an application running on the named spare during the original rack’s outage. |
+| 301 | Renew the named certificate before its deadline. |
+| 328 | Rotate the worn login key and let the rotation complete. |
+| 701 | Reconnect the named undersea link even if other paths still carry traffic. |
 
-1. The new system fails early, at 10 to 13 s, with nothing else on the board.
-2. The same kind of failure happens again at 42 percent of the duration, on another node of the same type where there is one.
-3. At 70 percent of the duration, the new failure happens again, with an ordinary line cut at the same moment. The line cut is never a power line.
-
-Each extra mechanic in a level offsets its beats by 6 s. Events at or after `duration - 6` are dropped. No random extras are added.
-
-The brief, from `briefFor`, reads `New on this map: <node types>.` when the level has nodes of the new mechanics, or `New this shift: <mechanic names>.` otherwise.
-
-For the three levels after an intro, `schedule` adds the new failure to the ordinary event menu with weight 4.
+Eight ordinary shifts also have a named field repair. Their numbers are 11, 12, 23, 29, 52, 65, 102 and 204. Delivering enough service on another route leaves that repair outstanding.
 
 ### Handcrafted lessons
 
@@ -91,7 +79,7 @@ Level 1 is `packages/content/src/scenarios/first-call.ts`. Its header comment de
 
 `bun packages/tools/src/lessons.ts [--from 2] [--to 1000] [--json out.json]` builds each intro level as the campaign does, then runs the reference controller (`EXPERT`) and an idle run with no actions. Level 1 is skipped. Each row reports:
 
-- `fired`: the lesson incidents are in the schedule.
+- `fired` checks for at least one scheduled event other than a message. A timer-driven credential fault also needs evidence from the run.
 - `evidence`: an incident's root cause is a reason the new mechanic explains (`REASONS`), or the controller used one of its actions (`ACTIONS`).
 - `isolated`: no severity 2 or higher incident happened before the first lesson incident.
 - `won` and `lost`: `expert` must be `won`, and `idle` must not be `won`.
@@ -123,7 +111,7 @@ The `hints` setting maps to these behaviours:
 - `partial` ("Only for the selection"): a tap ring on the broken thing itself. It never shows the cause.
 - `none` ("Off"): no nudges.
 
-The player's setting overrides the level. `auto` ("Level default") uses the level's own `hints` value.
+Level default uses the scenario’s `hints` value. A player can change diagnosis hints in Settings. Blind Diagnosis overrides that choice during the run.
 
 Idle time counts only while `running` is true. The game passes `running` as false while paused, in menus, on the defeat bar, or before the start card is dismissed. Pausing does not start a nudge.
 
@@ -141,7 +129,11 @@ Renderer side, in `packages/render/src/renderer.ts`: `nudgeDraw` draws the trace
 
 ## Optional help
 
-Help is never shown unasked.
+Tap a component or physical connection to open its radial actions and inspector. Tap **?** in the inspector header for purpose, dependencies, readings, faults and recovery. The status label can explain a current failure. Underlined glossary terms open short definitions. Component help falls back to the component description or link name when there is no dedicated entry.
+
+On a short or narrow screen, tap **Goals** to expand the objective list. Each supported objective has its own **?**. Crosshairs locate a named site or link. On a goal with multiple sites or cluster members, repeated taps cycle among them. **Incidents** expands the feed. A tap selects a reported problem, a drag pans, and a pinch zooms. Players can reopen either control while the shift runs.
+
+A modifier’s **?** describes its rule and incompatible combinations. The picker shows the combined score multiplier and whether the run is ranked. A modifier with an unmet mechanic prerequisite earns no bonus on that map.
 
 ### Content
 
@@ -152,7 +144,7 @@ Help is never shown unasked.
 - `MechanicHelp`: `idea` and `lookFor`.
 - `TermHelp`: `term`, optional `aliases`, `short`, optional `more`, and an optional `mechanic`.
 
-`helpFor(kind, id, mechanics)` returns the resolved help for a node type or link kind, with items from inactive mechanics removed. `reasonHelp`, `mechanicHelp`, `glossaryTerm` and `findTerms` filter the same way. Keep `readings` titles equal to the labels the inspector shows.
+`helpFor(kind, id, mechanics)` returns the resolved help for a node type or link kind, with items from inactive mechanics removed. `findTerms` filters glossary matches by active mechanics. Reason, mechanic and objective entries are looked up by their own IDs. Keep `readings` titles equal to the labels the inspector shows.
 
 ### Client
 
@@ -172,13 +164,19 @@ Help is never shown unasked.
 
 When a rewind level is lost and the buffer has a snapshot, `game.ts` shows a defeat bar instead of the results screen. It has Rewind 15 s (key R), Restart (key Enter, which calls `onRestart`) and Results. The sim stays paused until the player chooses.
 
-## Modes gating
+## Progression
+
+The first level of an open chapter is playable. A win normally opens the next level. Within a chapter, the player can also skip one ordinary level after a win. A mechanic introduction must be won before this skip can take the player past it. Opening the next chapter requires winning all introductions in the preceding chapter, plus either its last level or at least three quarters of its levels.
+
+Progress follows stable level IDs. First-time stars award cosmetic currency, and improving a score on an already won level preserves its earned stars. Cosmetic ownership is independent of which infrastructure a scenario offers.
+
+## Mode prerequisites
 
 Endless, sandbox, daily, weekly and challenge modes use the systems of a campaign level. `packages/procgen/src/modes.ts` decides when they open.
 
 - `unmetIntro(n, wonLevel)` returns the highest intro level, at or before `n`, of any mechanic active at `n` that the player has not won yet, or `null`.
 - `modeLock(id, wonLevel)` applies the same test to a mode id.
-- `dailyPlan` picks a normal level from 15 to 200, searching down to level 12 if needed.
+- Daily and weekly dates have deterministic layouts and modifier sets. A matching tuning record supplies the checked intensity and layout attempt. For an unrecorded date the game estimates the intensity from nearby campaign results, accounts for the modifiers and uses layout attempt zero. Archived shifts can be replayed.
 
 `packages/client/src/ui/modes.ts` shows a locked mode as `Opens when you win level N in the campaign.`
 
@@ -189,8 +187,8 @@ Endless, sandbox, daily, weekly and challenge modes use the systems of a campaig
 3. If the mechanic enables an event kind, add it to `EVENT_MECHANICS` in `packages/procgen/src/order.ts`. If it enables an objective kind, add it to `OBJECTIVE_MECHANICS`.
 4. Write help. Add component and link text to `packages/content/src/help-components.ts`, and a mechanic entry (`idea`, `lookFor`) and any reasons, terms or events to `help-terms.ts`. Tag each line with the mechanic.
 5. Add reason codes to `REASONS` and action or crew task keys to `ACTIONS` in `packages/tools/src/lessons.ts`, so the checker can recognise the lesson.
-6. If the generated content changes, bump `GEN_VERSION` and re-run the campaign tuner: `bun packages/tools/src/tune.ts --jobs 4`. Run it in the background, since it is slow. Do not renumber levels.
-7. If the generated lesson cannot teach the mechanic, write a handcrafted level in `packages/content/src/scenarios/lessons/` and add it to `HANDCRAFTED` in `packages/procgen/src/manifest.ts`.
+6. Give a new lesson an observable recovery condition in `addLessonGoal` or the handcrafted scenario. Preserve the level ID. Track revisions to existing definitions with the scenario content version. Changes to the layout seed series require a generator version and matching validation data.
+7. If a generated layout does not expose the mechanic reliably, provide a handcrafted override at the same ID. The tuner can keep an expert-winnable candidate that also wins when idle as a fallback with `ok: false`. Inspect the objective, event and available actions before qualifying that level.
 
 Then run the checks:
 
@@ -200,4 +198,4 @@ bun test
 bun packages/tools/src/lessons.ts --from N --to N
 ```
 
-Use the new mechanic's intro level for `N`. A `LOOK` row means a check failed. The row shows which one.
+Use the new mechanic’s intro level for `N`. A `LOOK` row identifies which observation needs inspection. Follow up with `bun run validate:campaign --levels N` to run the quiet, idle, casual and expert checks on that definition. The full qualification workflow is described in [Campaign qualification](CAMPAIGN-QUALIFICATION.md).
