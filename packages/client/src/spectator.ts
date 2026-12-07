@@ -1,7 +1,7 @@
-import { checkModifiers, fmtT, NONE, type Action, type ReplayData } from '@entropy/engine';
+import { checkModifiers, fmtT, NONE, targetOf, type Action, type ReplayData } from '@entropy/engine';
 import { loadLevel, MAIN } from '@entropy/procgen';
 import { GameScreen, type GameResult } from './game.ts';
-import { actionTarget, CONTROLLERS, type Controller, prepareRun, SpectatorDriver, type SpectatorView } from './spectator-driver.ts';
+import { CONTROLLERS, type Controller, prepareRun, SpectatorDriver, type SpectatorView } from './spectator-driver.ts';
 import { actionsFor } from './ui/actions.ts';
 import { h } from './ui/dom.ts';
 import { modPicker } from './ui/modpicker.ts';
@@ -61,7 +61,7 @@ class BotPointer implements SpectatorView {
 
   select(action: Action): void {
     const game = this.game;
-    this.target = actionTarget(game.sim, action);
+    this.target = targetOf(game.sim, action);
     if (this.target === NONE) return;
     const p = game.sim.refPos(this.target);
     game.renderer.camera.flyTo(p.x, p.y, Math.max(game.renderer.camera.zoom, Math.min(0.68, game.renderer.camera.minZoom * 3)));
@@ -195,8 +195,9 @@ export function mountSpectator(): void {
       h('button', { class: 'btn', onclick: setup }, 'Cancel')));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     pending.signal.throwIfAborted();
-    plan = await prepareRun(def, mods, controller, pending.signal);
+    const prepared = await prepareRun(def, mods, controller, pending.signal);
     pending.signal.throwIfAborted();
+    plan = prepared;
     host.replaceChildren();
     const view: SpectatorView = { select: a => pointer?.select(a), tap: () => pointer?.tap(), clear: () => pointer?.clear() };
     game = new GameScreen(canvas, host, {

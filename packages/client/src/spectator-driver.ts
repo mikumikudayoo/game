@@ -1,4 +1,4 @@
-import { createGame, LINK_BASE, NONE, recordReplay, type Action, type ReplayData, type ScenarioDef, type Sim, type TimedAction } from '@entropy/engine';
+import { createGame, recordReplay, type Action, type ReplayData, type ScenarioDef, type Sim, type TimedAction } from '@entropy/engine';
 import { Bot, CASUAL, EXPERT } from '@entropy/procgen';
 import { LocalDriver } from './driver.ts';
 
@@ -28,16 +28,6 @@ export async function prepareRun(def: ScenarioDef, mods: string[], controller: C
     }
   }
   return recordReplay(sim, mods);
-}
-
-export function actionTarget(sim: Sim, action: Action): number {
-  if ('target' in action) return action.target;
-  if ('node' in action) return action.node;
-  if ('link' in action) return LINK_BASE + action.link;
-  if ('unit' in action) return sim.units[action.unit]!.node;
-  if (action.t === 'build') return action.a;
-  if (action.t === 'recall') return sim.crews[action.crew]!.target;
-  return NONE;
 }
 
 export interface SpectatorView {
