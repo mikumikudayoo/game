@@ -417,18 +417,20 @@ export const COMPONENT_HELP: Record<string, ComponentHelp> = {
     purpose: 'Persistent storage that databases read and write.',
     thinking: 'Slow damage you cannot see is still damage. Check data health on a schedule rather than waiting for an error.',
     readings: [
+      { title: 'Journal used', text: 'Old block versions take space as traffic arrives. At 85% the array gives a warning.', mechanic: 'integrity' },
       { title: 'Corruption', text: 'Share of data with silent errors. Above 30% storage quality drops. Shown once it passes 1%.', mechanic: 'integrity' },
       CONDITION,
     ],
     faults: [
       HW,
+      { title: 'Journal full', text: 'Reads still work at 100%. Writes must wait for free journal space.', mechanic: 'integrity' },
       { title: 'Silent corruption', text: 'Errors build up slowly while the array looks healthy, then reads begin to fail.', mechanic: 'integrity' },
       NOPOWER,
     ],
     recovery: [
       REPAIR,
       REBOOT,
-      { title: 'Scrub', text: 'Checks hashes and clears the corruption. It takes time, so start before the level is high.', mechanic: 'integrity' },
+      { title: 'Scrub array', text: 'Checks hashes and reclaims space from old versions. The scrub needs six seconds of powered operation.', mechanic: 'integrity' },
     ],
   },
 

@@ -368,7 +368,7 @@ export const BUILTIN_MECHANICS: MechanicDef[] = [
   { id: 'deadlock', name: 'Deadlocks', domain: 'distributed', summary: 'Heavy write contention can deadlock a database until a transaction is killed.', after: ['consensus'] },
   { id: 'integrity', name: 'Integrity', domain: 'distributed', summary: 'Storage corrupts silently. A scrub verifies hashes and repairs from replicas.', after: ['replication'] },
   { id: 'monitoring', name: 'Telemetry', domain: 'ops', summary: 'You see equipment through the NOC. Cut it off and you are working from stale data.', after: ['routing'] },
-  { id: 'scada', name: 'Grid control', domain: 'power', summary: 'Remote switching and automatic shedding run through SCADA, which itself needs power and network.', after: ['blackstart', 'monitoring'] },
+  { id: 'scada', name: 'Grid control', domain: 'power', summary: 'Remote switching needs a powered control center and a data path. Local protection still sheds load during a communications outage.', after: ['blackstart', 'monitoring'] },
   { id: 'international', name: 'International links', domain: 'network', summary: 'Regions meet at exchanges over subsea cables. Cables in one conduit fail together.', after: ['routing'] },
   { id: 'srlg', name: 'Shared risk', domain: 'network', summary: 'Links that share a trench, a tower or a substation fail together, however redundant they look.', after: ['routing'] },
   { id: 'wear', name: 'Wear and tear', domain: 'ops', summary: 'Hot, overloaded equipment wears out and fails more often. Repairs reset the wear.', after: ['power'] },
