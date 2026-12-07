@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "tools": "bun run packages/tools/src/cli.ts",
     "bench": "bun run packages/testkit/src/bench.ts",
-    "validate:campaign": "bun run packages/tools/src/cli.ts validate 1-1000 --bot",
+    "validate:campaign": "bun run packages/tools/src/cli.ts campaign",
     "e2e": "bun run packages/testkit/src/e2e.ts",
     "android:sync": "bun run build && bunx cap sync android",
     "android:apk": "bun run android:sync && cd android && ./gradlew assembleDebug"

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
+      - run: bun install --frozen-lockfile
+      - run: bunx tsc -p tsconfig.json --noEmit
+      - run: bun test
+      - run: bun run build
+      - run: bun run bench -- --quick --check
+
+  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
+      - run: bun install --frozen-lockfile
+      # playwright is not a repository dependency; install it without touching package.json
+      - run: bun add --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: bun run e2e
