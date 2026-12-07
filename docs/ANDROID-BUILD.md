@@ -46,3 +46,12 @@ adb shell svc data enable
 ```
 
 The Android workflow performs this test on an Android 15 x86-64 emulator after uploading the signed development artifact. The APK is suitable for sideloading. Distribution through Google Play needs a publisher-managed signing key and a separately versioned release build.
+
+## Verified development builds
+
+| Source | Verification |
+| --- | --- |
+| `173a3150` | Clean frozen Bun install, production web bundle, Capacitor sync, and Gradle build with 62 executed tasks. Verified APK v2 signature, launcher activity, minimum API 26, target API 37, and all ten bundled web files against the production directory. |
+| `6f15d8e2` | Built the updated app independently in Cloud and on GitHub Actions. The hosted Android 15 x86-64 emulator installed the APK and passed `LaunchTest.startCampaignShift` with both network interfaces disabled. One device test passed in 1m29s. [Workflow and artifacts](https://github.com/mikumikudayoo/game/actions/runs/47859901689) |
+
+The initial checkpoint's local Android 15 emulator ran in software without KVM. Its package service was still starting when installation was attempted. The hosted run supplies the device verification for the updated game. Physical-device testing remains open. See the release-readiness report for the revision and checksums of the latest build.
