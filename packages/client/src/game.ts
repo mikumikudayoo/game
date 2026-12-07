@@ -12,7 +12,7 @@
  */
 import {
   type Action, checkModifiers, computeScore, createGame, LINK_BASE, NONE, type Ref, type ReplayData, type ScenarioDef,
-  type ScoreBreakdown, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus, modifier,
+  type ScoreBreakdown, fmtT, type Sim, type SimEvent, recordReplay, traceChain, CrewMode, nodeStatus, modifier,
 } from '@entropy/engine';
 import { lookOf } from '@entropy/content';
 import { Renderer, defaultView, type ViewState } from '@entropy/render';
@@ -28,6 +28,7 @@ import { actionsFor, crewTaskFor, type UiAction } from './ui/actions.ts';
 import { h, icon } from './ui/dom.ts';
 import { save } from './store.ts';
 import { StatusDelay } from './delay.ts';
+import { RewindBuffer, REWIND_S, rewindAllowed } from './rewind.ts';
 
 export type Mode = 'campaign' | 'quick' | 'endless' | 'sandbox' | 'daily' | 'weekly' | 'challenge' | 'replay' | 'coop' | 'versus';
 
@@ -41,6 +42,8 @@ export interface GameResult {
   replay: ReplayData;
   time: number;
   ranked: boolean;
+  /** how many times the player rewound this run (no effect on score) */
+  rewinds?: number;
 }
 
 export interface GameConfig {
@@ -53,6 +56,8 @@ export interface GameConfig {
   sim?: Sim;
   /** replay to watch instead of play */
   watch?: ReplayData;
+  /** skip the start card and begin at once (retry, restart) */
+  quickStart?: boolean;
   onEnd(r: GameResult): void;
   onQuit(): void;
   onRestart?(): void;
@@ -91,6 +96,9 @@ export class GameScreen {
   private frames = 0;
   private fpsT = 0;
   private watchIdx = 0;
+  private rewindBuf: RewindBuffer | null = null;
+  /** the defeat bar, while a lost run is waiting for the player's choice */
+  private defeat: { bar: HTMLElement; reason: string } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private host: HTMLElement, private cfg: GameConfig) {
     const chk = checkModifiers(cfg.mods, cfg.def.mechanics);
@@ -98,6 +106,7 @@ export class GameScreen {
     this.modSpeed = chk.speed;
     this.ranked = chk.ranked && cfg.mode !== 'sandbox';
     this.sim = cfg.sim ?? createGame(cfg.def, cfg.mods);
+    if (rewindAllowed(cfg.def, cfg.mods, cfg.mode, { watch: !!cfg.watch, remote: !!cfg.driver || !!cfg.sim, sandbox: this.sim.params.sandbox })) this.rewindBuf = new RewindBuffer(this.sim);
     const iron = cfg.mods.includes('iron');
     this.driver = cfg.driver ? cfg.driver(this.sim) : new LocalDriver(this.sim, { iron });
     this.renderer = new Renderer(canvas);
@@ -201,7 +210,7 @@ export class GameScreen {
     this.resize();
     this.renderer.fitWorld(this.sim);
     if (window.innerHeight <= 420 || window.innerWidth <= 560) this.hud.foldFeed(true);
-    if (cfg.watch) this.speed = 1;
+    if (cfg.watch || cfg.quickStart) this.speed = 1;
     else this.showIntro();
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -283,6 +292,7 @@ export class GameScreen {
       if (this.cfg.watch) this.advanceReplay(dt);
       else this.driver.advance(dt, this.speed * this.modSpeed);
     }
+    if (!this.intro) this.rewindBuf?.sample();
     this.delay?.record();
     for (const e of sim.drain()) this.onEvent(e);
     // tutorial
@@ -398,7 +408,8 @@ export class GameScreen {
         break;
       case 'won':
       case 'lost':
-        this.finish(e.type, e.text ?? '');
+        if (e.type === 'lost' && this.rewindBuf?.size) this.showDefeat(e.text ?? '');
+        else this.finish(e.type, e.text ?? '');
         break;
     }
   }
@@ -413,7 +424,7 @@ export class GameScreen {
     const replay = recordReplay(sim, this.cfg.mods, 1);
     // let the last frame breathe before the results screen
     setTimeout(() => {
-      this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked });
+      this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked, rewinds: this.rewindBuf?.count });
     }, this.view.reducedMotion ? 200 : 1400);
     this.ended = true;
     // keep rendering the final state behind the results
@@ -423,6 +434,60 @@ export class GameScreen {
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  // ------------------------------------------------------------ rewind
+
+  /** Defeat in a rewind level: a small bar over the board instead of the results screen. */
+  private showDefeat(reason: string): void {
+    if (this.defeat) return;
+    audio.lost();
+    audio.ambience(0, false);
+    this.setSpeed(0);
+    const bar = h('div', { class: 'rewind-bar panel', role: 'group', 'aria-label': 'Shift lost' },
+      h('div', { class: 'rw-text' }, h('strong', null, 'Shift lost'), h('span', null, reason)),
+      h('div', { class: 'rw-buttons' },
+        h('button', { class: 'btn primary', onclick: () => this.rewind() }, icon('reboot'), `Rewind ${REWIND_S} s`, h('span', { class: 'kbd' }, 'R')),
+        h('button', { class: 'btn', onclick: () => this.restart() }, 'Restart', h('span', { class: 'kbd' }, 'Enter')),
+        h('button', { class: 'btn', onclick: () => this.giveUp() }, 'Results'),
+      ),
+    );
+    this.defeat = { bar, reason };
+    this.root.append(bar);
+    bar.querySelector<HTMLElement>('.btn.primary')?.focus({ preventScroll: true });
+  }
+
+  private clearDefeat(): void {
+    this.defeat?.bar.remove();
+    this.defeat = null;
+  }
+
+  private giveUp(): void {
+    const reason = this.defeat?.reason ?? this.sim.endReason;
+    this.clearDefeat();
+    this.finish('lost', reason);
+  }
+
+  private restart(): void {
+    if (this.cfg.onRestart) this.cfg.onRestart();
+    else this.giveUp();
+  }
+
+  /** Put the sim back about 15 s, paused, so the player can look before resuming. */
+  rewind(): void {
+    const buf = this.rewindBuf;
+    if (!buf || this.ended) return;
+    const t = buf.rewind(REWIND_S);
+    if (t === null) return;
+    this.clearDefeat();
+    this.closeMenu();
+    this.sim.drain();
+    this.delay?.reset();
+    this.select(NONE);
+    this.setSpeed(0);
+    audio.click();
+    this.hud.update(this.driver.status() ?? undefined);
+    this.hud.toast(`Back to ${fmtT(t)}. Press Space to resume.`, 'ok', 5000);
   }
 
   // ------------------------------------------------------------ input
@@ -545,6 +610,19 @@ export class GameScreen {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === 'Escape' && closePopover()) return;
     if (e.target instanceof HTMLElement && e.target.closest('.hbtn') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (this.defeat && !this.menuEl) {
+      const onBtn = e.target instanceof HTMLElement && e.target.closest('.rewind-bar button');
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        this.rewind();
+        return;
+      }
+      if (e.key === 'Enter' && !onBtn) {
+        e.preventDefault();
+        this.restart();
+        return;
+      }
+    }
     if (this.intro) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -646,6 +724,7 @@ export class GameScreen {
         h('h2', null, this.driver.canPause ? 'Paused' : 'Menu'),
         h('p', { class: 'note' }, this.sim.def.title),
         h('button', { class: 'btn primary', onclick: close }, icon('play'), 'Resume'),
+        this.rewindBuf?.size ? h('button', { class: 'btn', onclick: () => this.rewind() }, icon('reboot'), `Rewind ${REWIND_S} s`) : null,
         this.cfg.onRestart && !this.cfg.watch ? h('button', { class: 'btn', onclick: () => { this.closeMenu(); this.cfg.onRestart!(); } }, icon('reboot'), 'Restart level') : null,
         h('button', { class: 'btn', onclick: () => { this.renderer.fitWorld(this.sim, false); close(); } }, icon('zoomfit'), 'Show whole map'),
         this.cfg.openManual ? h('button', { class: 'btn', onclick: () => this.cfg.openManual!() }, icon('book'), 'Reference manual') : null,

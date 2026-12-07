@@ -135,6 +135,18 @@ export function restore(def: ScenarioDef, snap: Snapshot, opts: SimOptions = {})
   return s;
 }
 
+/**
+ * Put a running sim back to an earlier snapshot, in place. The action log is
+ * cut to the snapshot tick and queued actions are dropped, so a replay
+ * recorded afterwards describes the surviving timeline only. Params survive.
+ */
+export function restoreInto(sim: Sim, snap: Snapshot): void {
+  const fresh = restore(sim.def, snap, { params: sim.params, registry: sim.reg });
+  fresh.log = fresh.log.filter((a) => a.tick < snap.tick);
+  fresh.pending = [];
+  sim.adopt(fresh);
+}
+
 /** FNV-1a over quantised dynamic state. Identical sims give identical hashes. */
 export function stateHash(s: Sim): number {
   let h = 0x811c9dc5;

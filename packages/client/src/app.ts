@@ -265,7 +265,7 @@ export class App {
       def, mods, mode,
       onEnd: (r) => this.results(r),
       onQuit: () => (mode === 'campaign' ? this.levels(def.level) : this.modes()),
-      onRestart: () => this.play(def, mods, mode, extra),
+      onRestart: () => this.play(def, mods, mode, { ...extra, quickStart: true }),
       openSettings: () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => this.game?.refresh())),
       openManual: () => this.openOverlay(manualScreen(() => this.closeOverlay())),
       ...extra,
@@ -367,6 +367,7 @@ export class App {
       h('table', null, h('tbody', null, ...rows)),
       h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · diagnosis ${Math.round(r.score.diagnostic * 100)}% · best chain ×${r.score.bestCombo} · ${r.score.prevented} failures prevented`),
       ...notes.map((n) => h('p', null, n)),
+      r.rewinds ? h('div', { class: 'note small' }, `Rewound ${r.rewinds} ${r.rewinds === 1 ? 'time' : 'times'}`) : null,
       tokens ? h('p', null, `+${tokens} recovery capsule${tokens > 1 ? 's' : ''} in the locker`) : null,
       code ? h('div', { class: 'code-row' }, h('small', null, 'Challenge a friend:'), h('code', { class: 'code' }, code), copy) : null,
       h('div', { class: 'row-buttons', style: 'margin-top:14px' },
@@ -376,7 +377,7 @@ export class App {
         campaign && won && r.def.level ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
         endless ? h('button', { class: 'btn primary', onclick: () => this.prepare('Drawing a new map…', () => this.play(endlessLevel(Number(r.def.id.split(':')[1]), newSeed()), [], 'endless')) }, icon('infinity'), 'New map') : null,
         h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay, onQuit: () => this.results(r), onEnd: () => this.results(r) }) }, icon('film'), 'Watch replay'),
-        h('button', { class: `btn${won || endless ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode) }, icon('reboot'), endless ? 'Same map' : won ? 'Replay' : 'Retry'),
+        h('button', { class: `btn${won || endless ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode, { quickStart: true }) }, icon('reboot'), endless ? 'Same map' : won ? 'Replay' : 'Retry'),
       ),
     );
     this.endGame();
