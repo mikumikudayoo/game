@@ -82,6 +82,8 @@ jobs:
             adb shell svc wifi disable
             adb shell svc data disable
             cd android && ./gradlew :app:connectedDebugAndroidTest
+      - name: Confirm the emulator-tested APK matches the uploaded build
+        run: sha256sum -c android-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
