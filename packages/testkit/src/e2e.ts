@@ -14,6 +14,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { chromium } from 'playwright';
+import { checkSpectator } from './spectator-e2e.ts';
 
 const root = join(import.meta.dir, '..', '..', '..');
 const dist = join(root, 'packages', 'client', 'dist');
@@ -159,6 +160,7 @@ try {
     const text = await page.locator('body').innerText();
     if (!/manual/i.test(text)) throw new Error('manual text not found');
   });
+  await step('spectator controls, validated playback and isolated progression', () => checkSpectator(page, url));
 } finally {
   await browser.close();
   server.stop(true);
