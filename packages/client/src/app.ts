@@ -9,7 +9,7 @@ import {
   dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, modeLock, newSeed, previewLevel,
   resolveScenario, sandboxLevel, weeklyLevel,
 } from '@entropy/procgen';
-import type { SavedReplay } from '@entropy/protocol';
+import type { RaceStanding, SavedReplay, ServerMsg } from '@entropy/protocol';
 import { campaignScreen } from './ui/campaign.ts';
 import { capsuleScreen } from './ui/capsules.ts';
 import { modesScreen, type ModesState } from './ui/modes.ts';
@@ -20,6 +20,10 @@ import { GameScreen, type GameConfig, type GameResult, type Mode } from './game.
 import { h, clear, icon } from './ui/dom.ts';
 import { manualScreen } from './ui/manual.ts';
 import { settingsScreen } from './ui/settings.ts';
+import { MpModel, multiplayerScreen, newDraft, standingsList, type MpDraft } from './ui/multiplayer.ts';
+import { LocalDriver } from './driver.ts';
+import { NetClient, NetDriver, wsUrl } from './net.ts';
+import { cloud } from './sync.ts';
 import { save, commit, record } from './store.ts';
 
 export class App {
@@ -30,6 +34,13 @@ export class App {
   /** modifiers chosen for campaign play; kept for the session */
   private campaignMods: string[] = [];
   private modesState: ModesState = {};
+  private net: NetClient | null = null;
+  private netKey = '';
+  private mp = new MpModel();
+  private mpDraft: MpDraft = newDraft();
+  /** cleanup for the current screen (unsubscribes from the multiplayer model) */
+  private cleanup: (() => void) | null = null;
+  private onTitle = false;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
@@ -37,6 +48,11 @@ export class App {
   }
 
   start(): void {
+    cloud.install();
+    cloud.onPulled(() => {
+      if (this.onTitle) this.title();
+    });
+    void cloud.start();
     const hash = location.hash.slice(1);
     if (hash.startsWith('play=')) {
       const id = decodeURIComponent(hash.slice(5));
@@ -54,6 +70,9 @@ export class App {
   // ------------------------------------------------------------ helpers
 
   private show(el: HTMLElement): void {
+    this.cleanup?.();
+    this.cleanup = null;
+    this.onTitle = false;
     this.screen?.remove();
     this.screen = el;
     this.ui.append(el);
@@ -155,6 +174,7 @@ export class App {
         h('nav', { class: 'menu panel', 'aria-label': 'Main menu' },
           item('play', 'Campaign', '1000 shifts', () => this.levels(), true),
           item('calendar', 'Modes', 'daily, endless, sandbox', () => this.modes()),
+          item('users', 'Multiplayer', 'co-op and races', () => this.multiplayer()),
           item('capsule', 'Locker', s.capsules.tokens ? `${s.capsules.tokens} capsule${s.capsules.tokens > 1 ? 's' : ''} to open` : 'cosmetics', () => this.locker()),
           item('film', 'Replays', `${s.replays.length} saved`, () => this.replays()),
           item('book', 'Reference manual', 'how it works', () => this.openOverlay(manualScreen(() => this.closeOverlay()))),
@@ -162,6 +182,7 @@ export class App {
         ),
       ),
     ));
+    this.onTitle = true;
   }
 
   levels(focus?: number): void {
@@ -238,6 +259,171 @@ export class App {
     });
   }
 
+  // ------------------------------------------------------------ multiplayer
+
+  /** The client for the saved server address, created on first use and replaced when the address or name changes. */
+  private ensureNet(): NetClient | null {
+    const st = save();
+    const url = wsUrl(st.settings.server);
+    if (!url) {
+      this.net?.close();
+      this.net = null;
+      this.netKey = '';
+      return null;
+    }
+    const key = `${url}|${st.playerId}|${st.name}`;
+    if (this.net && this.netKey === key) return this.net;
+    this.net?.close();
+    const net = new NetClient({ url, playerId: st.playerId, name: st.name });
+    this.net = net;
+    this.netKey = key;
+    const m = this.mp;
+    m.reset();
+    m.error = null;
+    net.onState((c) => {
+      m.conn = c;
+      m.emit();
+    });
+    net.on('room', (r) => {
+      m.room = r.room;
+      m.you = r.you;
+      m.queued = null;
+      m.error = null;
+      m.emit();
+    });
+    net.on('left', () => {
+      m.reset();
+      m.emit();
+    });
+    net.on('queued', (q) => {
+      m.queued = q.waiting > 0 ? `Searching. ${q.waiting} waiting in this chapter.` : 'Searching for other players…';
+      m.emit();
+    });
+    net.on('error', (e) => {
+      m.error = e.code === 'version' ? 'This version of the game does not match the server. Reload to update.' : e.text;
+      m.emit();
+    });
+    net.on('race', (r) => {
+      m.standings = r.standings;
+      m.emit();
+    });
+    net.on('start', (s) => this.netStart(s));
+    return net;
+  }
+
+  multiplayer(): void {
+    this.endGame();
+    this.startAttract();
+    const net = this.ensureNet();
+    const { el, dispose } = multiplayerScreen({
+      model: this.mp,
+      draft: this.mpDraft,
+      hasServer: !!net,
+      send: (msg) => net?.send(msg) ?? false,
+      connect: () => net?.connect(),
+      pickMods: () => {
+        const mech = previewLevel(this.mpDraft.level).mechanics;
+        this.show(modPicker(this.mpDraft.mods, { mechanics: mech, title: `Modifiers · level ${this.mpDraft.level}` }, (m) => { this.mpDraft.mods = m; this.multiplayer(); }, () => this.multiplayer()));
+      },
+      openSettings: () => this.openOverlay(settingsScreen(() => { this.closeOverlay(); this.multiplayer(); }, () => {})),
+      back: () => {
+        if (this.net && !this.net.hasRoom) this.net.close();
+        this.title();
+      },
+    });
+    this.show(el);
+    this.cleanup = dispose;
+  }
+
+  private leaveRoom(): void {
+    this.net?.send({ t: 'leave' });
+    this.mp.reset();
+    this.mp.emit();
+    this.multiplayer();
+  }
+
+  private netStart(s: Extract<ServerMsg, { t: 'start' }>): void {
+    const net = this.net;
+    const m = resolveScenario(s.scenarioId);
+    if (!net || !m) {
+      this.mp.error = 'This version cannot build the level the room chose.';
+      net?.send({ t: 'leave' });
+      this.mp.emit();
+      return;
+    }
+    this.mp.standings = [];
+    this.prepare(s.mode === 'coop' ? 'Joining the shift…' : 'Preparing the race…', () => {
+      try {
+        if (s.mode === 'coop') {
+          const sim = createGame(m.def, s.mods, {}, s.players);
+          this.play(m.def, s.mods, 'coop', {
+            sim,
+            quickStart: true,
+            driver: (sm) => new NetDriver(sm, net, s.you, { onReject: (r) => this.game?.notice(r) }),
+            onQuit: () => this.leaveRoom(),
+            onEnd: (r) => this.netResults(r),
+            onRestart: undefined,
+          });
+        } else {
+          this.play(m.def, s.mods, 'versus', {
+            quickStart: true,
+            driver: (sm) => new LocalDriver(sm, { iron: true }),
+            onQuit: () => this.leaveRoom(),
+            onEnd: (r) => this.raceEnd(r),
+            onRestart: undefined,
+          });
+        }
+      } catch {
+        this.mp.error = 'Could not start this shift with the room\'s modifiers.';
+        net.send({ t: 'leave' });
+        this.multiplayer();
+      }
+    });
+  }
+
+  /** Co-op result card. Nothing is recorded in the campaign. */
+  private netResults(r: GameResult): void {
+    const won = r.status === 'won';
+    this.endGame();
+    this.startAttract();
+    this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'dialog', 'aria-label': won ? 'Shift survived' : 'Shift lost' },
+      h('h1', { style: `color:${won ? 'var(--ok)' : 'var(--fail)'}` }, won ? 'SHIFT SURVIVED' : 'SHIFT LOST'),
+      h('div', { class: 'why' }, r.reason),
+      h('div', { class: 'big' }, r.score.total.toLocaleString()),
+      h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · ${fmtT(r.time)}`),
+      h('div', { class: 'row-buttons', style: 'margin-top:14px' },
+        h('button', { class: 'btn primary', onclick: () => this.multiplayer() }, 'Back to the room'),
+        h('button', { class: 'btn', onclick: () => this.leaveRoom() }, 'Leave'),
+      ),
+    )));
+  }
+
+  /** Race finished locally: send the replay, then show live standings. */
+  private raceEnd(r: GameResult): void {
+    this.net?.send({ t: 'result', replay: r.replay });
+    this.endGame();
+    this.startAttract();
+    const list = h('div', { class: 'race-list' });
+    const draw = () => {
+      list.replaceChildren(this.mp.standings.length ? standingsList(this.mp.standings as RaceStanding[]) : h('div', { class: 'note' }, 'Waiting for the server to check your run…'));
+    };
+    draw();
+    const off = this.mp.on(draw);
+    const won = r.status === 'won';
+    this.show(h('div', { class: 'screen' }, h('div', { class: 'results panel', role: 'dialog', 'aria-label': 'Race standings' },
+      h('h1', { style: `color:${won ? 'var(--ok)' : 'var(--fail)'}` }, won ? 'YOU SURVIVED' : 'YOU LOST'),
+      h('div', { class: 'why' }, r.reason),
+      h('div', { class: 'big' }, r.score.total.toLocaleString()),
+      h('div', { class: 'note' }, 'Only runs the server has re-played and confirmed are ranked.'),
+      list,
+      h('div', { class: 'row-buttons', style: 'margin-top:14px' },
+        h('button', { class: 'btn primary', onclick: () => this.multiplayer() }, 'Back to the room'),
+        h('button', { class: 'btn', onclick: () => this.leaveRoom() }, 'Leave'),
+      ),
+    )));
+    this.cleanup = off;
+  }
+
   locker(): void {
     this.endGame();
     this.startAttract();
@@ -275,6 +461,9 @@ export class App {
   play(def: ScenarioDef, mods: string[], mode: Mode, extra: Partial<GameConfig> = {}): void {
     this.stopAttract();
     this.endGame();
+    this.cleanup?.();
+    this.cleanup = null;
+    this.onTitle = false;
     this.screen?.remove();
     this.screen = null;
     const cfg: GameConfig = {
@@ -367,6 +556,12 @@ export class App {
       }
     } }, 'Copy') : null;
 
+    const rankEl = h('div', { class: 'note', 'aria-live': 'polite' });
+    if (shift && r.ranked && save().settings.server.trim()) {
+      void cloud.postResult(r.replay).then((res) => {
+        if (res?.verified && res.rank) rankEl.textContent = `Rank ${res.rank} among verified runs on this shift. Score ${res.score.toLocaleString()}.`;
+      });
+    }
     const rows = r.score.parts.map((p) => h('tr', null, h('td', null, p.label), h('td', { class: p.points < 0 ? 'neg' : '' }, p.points.toLocaleString())));
     const heading = endless ? 'TRUST GONE' : won ? 'SHIFT SURVIVED' : 'SHIFT LOST';
     const color = endless ? 'var(--warn)' : won ? 'var(--ok)' : 'var(--fail)';
@@ -378,6 +573,7 @@ export class App {
       h('div', { class: 'big' }, endless ? fmtT(r.time) : r.score.total.toLocaleString()),
       endless ? h('div', { class: 'note' }, `${r.score.total.toLocaleString()} points`) : null,
       r.score.multiplier !== 1 ? h('div', { class: 'note' }, `includes modifier multiplier ×${r.score.multiplier} (${modNames(r.mods)})`) : null,
+      rankEl,
       newBest ? h('div', { class: 'pb' }, endless ? 'Longest hold yet' : 'New personal best') : null,
       !r.ranked ? h('div', { class: 'note' }, 'Practice run: counts as a win, one star at most, no best score') : null,
       h('table', null, h('tbody', null, ...rows)),

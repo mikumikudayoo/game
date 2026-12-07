@@ -2,6 +2,7 @@
 import { h } from './dom.ts';
 import { save, commit, exportSave, importSave } from '../store.ts';
 import { audio } from '../audio.ts';
+import { cloud } from '../sync.ts';
 
 export function settingsScreen(onBack: () => void, onChange: () => void): HTMLElement {
   const s = save().settings;
@@ -50,6 +51,41 @@ export function settingsScreen(onBack: () => void, onChange: () => void): HTMLEl
     if (v) save().name = v;
     commit();
   });
+  const serverInput = h('input', { type: 'text', placeholder: 'https://example.com', value: s.server, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'Server address' }) as HTMLInputElement;
+  const syncStatus = h('div', { class: 'note', role: 'status', 'aria-live': 'polite' }, cloud.status || (s.server ? 'Not synced yet' : 'No server set'));
+  const offStatus = cloud.onStatus((t) => {
+    if (!syncStatus.isConnected) return offStatus();
+    syncStatus.textContent = t;
+  });
+  serverInput.addEventListener('change', () => {
+    s.server = serverInput.value.trim();
+    changed();
+    syncStatus.textContent = s.server ? 'Not synced yet' : 'No server set';
+    void cloud.start();
+  });
+  const linkOut = h('input', { type: 'text', readonly: true, class: 'link-out', 'aria-label': 'Link code', style: 'display:none' }) as HTMLInputElement;
+  const linkIn = h('input', { type: 'text', placeholder: 'E1L-…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Link code to use' }) as HTMLInputElement;
+  const copyLink = h('button', { class: 'btn', onclick: async () => {
+    if (!s.server.trim()) return void (syncStatus.textContent = 'Set a server address first');
+    const code = await cloud.linkCode();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      syncStatus.textContent = 'Link code copied';
+    } catch {
+      linkOut.value = code;
+      linkOut.style.display = '';
+      linkOut.select();
+      syncStatus.textContent = 'Select and copy the link code';
+    }
+  } }, 'Copy link code');
+  const useLink = h('button', { class: 'btn', onclick: async () => {
+    if (!s.server.trim()) return void (syncStatus.textContent = 'Set a server address first');
+    if (await cloud.useLinkCode(linkIn.value)) {
+      linkIn.value = '';
+      onChange();
+    }
+  } }, 'Use a link code');
   const sysReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const io = h('textarea', { rows: '3', style: 'width:100%;background:#0b1024;color:#e8f1ff;border:1px solid rgba(140,170,255,.36);border-radius:8px;font:12px monospace', 'aria-label': 'Save data' }) as HTMLTextAreaElement;
   return h('div', { class: 'screen opaque' },
@@ -74,9 +110,17 @@ export function settingsScreen(onBack: () => void, onChange: () => void): HTMLEl
         select('Diagnosis hints', [['auto', 'Level default'], ['full', 'Show root causes'], ['partial', 'Only for the selection'], ['none', 'Off']], () => s.hints, (v) => (s.hints = v)),
         toggle('Show frame rate', () => s.showFps, (v) => (s.showFps = v)),
       ),
+      h('section', { class: 'panel' }, h('h2', null, 'Multiplayer and sync'),
+        h('div', { class: 'field' }, h('label', null, 'Server address'), serverInput),
+        toggle('Cloud sync', () => s.cloudSync, (v) => { s.cloudSync = v; if (v) void cloud.start(); }, 'Keeps your progress on the server and merges it with other devices that use the same link code. Needs a server address.'),
+        syncStatus,
+        h('div', { class: 'row-buttons', style: 'justify-content:flex-start;margin-top:8px' }, copyLink),
+        linkOut,
+        h('div', { class: 'field' }, h('label', null, 'Link code'), linkIn, useLink),
+      ),
       h('section', { class: 'panel' }, h('h2', null, 'Profile'),
         h('div', { class: 'field' }, h('label', null, 'Operator name'), nameInput),
-        h('div', { class: 'note' }, 'No account needed. Progress is stored on this device. Export it here to move it by hand, or turn on cloud sync in multiplayer settings.'),
+        h('div', { class: 'note' }, 'No account needed. Progress is stored on this device. Export it here to move it by hand, or turn on cloud sync under Multiplayer and sync.'),
         h('div', { class: 'row-buttons', style: 'justify-content:flex-start;margin-top:8px' },
           h('button', { class: 'btn', onclick: () => { io.value = exportSave(); io.select(); } }, 'Export'),
           h('button', { class: 'btn', onclick: () => { if (io.value.trim() && importSave(io.value.trim())) { io.value = 'Imported.'; onChange(); } else io.value = 'That does not look like a save.'; } }, 'Import'),
