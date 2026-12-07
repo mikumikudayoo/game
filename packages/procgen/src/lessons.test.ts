@@ -24,6 +24,13 @@ describe('campaign recovery contracts', () => {
     }, 30_000);
   }
 
+  test('the gateway gains health-checked backend spreading in the load-balancing lesson', () => {
+    const early = createGame(loadLevel(248));
+    expect(early.routing.spread.size).toBe(0);
+    const lesson = createGame(loadLevel(276));
+    expect([...lesson.routing.spread.values()].some(backends => backends.length > 1)).toBe(true);
+  });
+
   test('an intact grid at the start cannot complete a later restoration contract', () => {
     const d = firstCall();
     d.events = [];

@@ -261,7 +261,7 @@ export function routingSystem(s: Sim, force: boolean): void {
   for (const u of s.units) {
     const def = s.reg.service(u.svc);
     const spreadDep = def.deps.find((d) => d.mode === 'spread');
-    if (!spreadDep || u.standalone || !unitUp(s, u.i)) continue;
+    if (!s.has('lb') || !spreadDep || u.standalone || !unitUp(s, u.i)) continue;
     grow(s, [{ node: u.node, unit: u.i, cost: 0 }], false, tmp);
     const entries: SpreadEntry[] = [];
     for (const b of s.units) {

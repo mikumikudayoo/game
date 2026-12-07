@@ -282,7 +282,7 @@ function datacenter(c: Ctx, R: Region): void {
   c.dcRouter ??= dc;
   c.breakable.push(dc);
   for (const r of R.routers) link(c, r, dc, 'fiber');
-  const lb = add(c, R, `lb${R.id}`, 'lb', 0.7, 0.3, { name: `Edge LB ${R.id + 1}`, scale: 1 + d }, 60);
+  const lb = add(c, R, `lb${R.id}`, 'lb', 0.7, 0.3, { name: M.has('lb') ? `Edge LB ${R.id + 1}` : `Web Gateway ${R.id + 1}`, scale: 1 + d }, 60);
   c.lb ??= lb;
   c.breakable.push(lb);
   link(c, dc, lb, 'fiber');
