@@ -19,6 +19,12 @@ export class StatusDelay {
     this.lag = Math.round(seconds * sim.params.tickRate);
   }
 
+  /** Forget recorded frames (after the sim is rewound). */
+  reset(): void {
+    this.frames = [];
+    this.lastTick = -1;
+  }
+
   record(): void {
     const s = this.sim;
     if (s.tick === this.lastTick) return;

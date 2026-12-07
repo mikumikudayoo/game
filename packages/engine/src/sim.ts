@@ -140,6 +140,16 @@ export class Sim {
     this.prime();
   }
 
+  /**
+   * Replace this sim's dynamic state with another sim's, in place, so that
+   * holders of this object (renderer, HUD) keep a valid reference. The
+   * definition, params and registry of this sim are kept.
+   */
+  adopt(o: Sim): void {
+    const keep = new Set(['def', 'reg', 'params', 'dt']);
+    for (const k of Object.keys(o)) if (!keep.has(k)) (this as any)[k] = (o as any)[k];
+  }
+
   get time(): number {
     return this.tick * this.dt;
   }
