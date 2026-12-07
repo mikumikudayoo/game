@@ -18,8 +18,10 @@ export function nodeStatus(s: Sim, i: number): Status {
   const n = s.nodes[i]!;
   const t = s.types[i]!;
   if (t.consumes) {
-    // instantaneous quality: a district that is recovering is not an incident
-    const q = n.qual;
+    // a district is an incident when service is bad now AND has been for a
+    // moment (happy lags quality): sub-second blips such as a GC pause
+    // upstream do not count, and a district that is recovering is not one
+    const q = Math.max(n.qual, n.happy);
     if (q < 0.5) return { sev: 2, kind: n.reason || Reason.DepFailure };
     if (q < 0.8) return { sev: 1, kind: n.reason || Reason.DepFailure };
     return OK;
@@ -44,7 +46,10 @@ export function nodeStatus(s: Sim, i: number): Status {
   if (t.hub && n.load > 1) bump(1, Reason.Overload);
   if (t.power && n.pwr < 0.85 && n.ups > 0) bump(1, Reason.NoPower);
   if (s.has('cooling') && t.heat && n.temp > 0.85) bump(1, Reason.Overheat);
-  if (s.has('memory') && t.compute && n.mem > 0.86) bump(1, Reason.GcThrash);
+  // one GC pause is normal; spending a quarter of the time paused is thrashing
+  const thrash = s.has('memory') && t.compute && (n.gcDuty > 0.25 || n.mem > 0.97);
+  const pausing = n.gc > 0 && !thrash;
+  if (thrash) bump(1, Reason.GcThrash);
   if (t.router && n.xload > 1.05) bump(1, Reason.Congestion);
   const hasSecure = n.units.some((u) => s.reg.service(s.units[u]!.svc).secure);
   if (s.has('certs') && (hasSecure || t.issuer === 'intermediate')) {
@@ -63,8 +68,11 @@ export function nodeStatus(s: Sim, i: number): Status {
     if (unit.state === UnitRun.Crashed) bump(2, unit.reason || Reason.Crashed);
     else if (unit.deadlock) bump(2, Reason.Deadlock);
     else if (s.has('keys') && s.reg.service(unit.svc).secure && unit.keyAge >= 0.8) bump(unit.keyAge >= 1 ? 2 : 1, Reason.KeyFatigue);
-    if (unit.q < 0.4) bump(2, unit.reason || Reason.DepFailure);
-    else if (unit.q < 0.75) bump(1, unit.reason || Reason.Overload);
+    if (pausing) continue;
+    // like districts: a dip has to last a moment to count
+    const uq = Math.max(unit.q, unit.qs);
+    if (uq < 0.4) bump(2, unit.reason || Reason.DepFailure);
+    else if (uq < 0.75) bump(1, unit.reason || Reason.Overload);
   }
   return st;
 }

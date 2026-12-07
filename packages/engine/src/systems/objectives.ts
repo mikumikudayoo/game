@@ -29,7 +29,7 @@ function label(s: Sim, d: ObjectiveDef): string {
     case 'restore':
       return d.what === 'power' ? `Restore power everywhere by ${fmtT(d.by)}` : `Restore all service by ${fmtT(d.by)}`;
     case 'protect':
-      return `Keep ${d.nodes.length > 1 ? `${d.nodes.length} critical sites` : nodeName(s, d.nodes[0]!)} above ${Math.round(d.min * 100)}%`;
+      return `Keep ${d.nodes.length > 1 ? `${d.nodes.length} critical sites` : nodeName(s, d.nodes[0]!)} above ${Math.round(d.min * 100)}% (no outage over ${Math.round(d.grace)}s)`;
     case 'renew':
       return `Renew ${d.nodes.length} certificate${d.nodes.length > 1 ? 's' : ''} by ${fmtT(d.by)}`;
     case 'budget':
@@ -138,7 +138,10 @@ export function objectiveSystem(s: Sim): void {
           const i = s.nodeIndex.get(id);
           if (i !== undefined && s.nodes[i]!.happy < d.min) low = true;
         }
+        // an outage is measured while it lasts; once service is back the
+        // clock drains, so separate short dips do not add up to a failure
         if (low) o.breach += dt;
+        else o.breach = Math.max(0, o.breach - dt * 0.5);
         if (o.breach > d.grace && !o.failed) {
           o.failed = true;
           s.emit({ type: 'objective', text: `${o.label}: failed` });
@@ -247,8 +250,17 @@ export function computeScore(s: Sim, multiplier = 1): ScoreBreakdown {
   let stars = 0;
   if (s.status === 'won') {
     stars = 1;
-    if (uptime >= 0.9) stars = 2;
-    if (uptime >= 0.96 && diagnostic >= 0.7) stars = 3;
+    const par = s.def.par;
+    if (par !== undefined && par > 0) {
+      // relative to what the reference controller managed on this level
+      const goal = s.def.objectives.find((o) => o.kind === 'uptime');
+      const floor = goal && goal.kind === 'uptime' ? Math.min(goal.target, par) : par - 0.1;
+      if (uptime >= floor + (par - floor) * 0.5) stars = 2;
+      if (uptime >= par - 0.005 && diagnostic >= 0.7) stars = 3;
+    } else {
+      if (uptime >= 0.9) stars = 2;
+      if (uptime >= 0.96 && diagnostic >= 0.7) stars = 3;
+    }
   }
   return { uptime, mttr, diagnostic, resource, prevented: sc.prevented, combos: sc.combos, bestCombo: sc.bestCombo, perfect, parts, base, multiplier, total, stars };
 }

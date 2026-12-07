@@ -566,6 +566,11 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
     else add('reset', 'Reset', { t: 'reset', node: i }, true);
   }
   if (t.issuer === 'root') add('ceremony', 'Key ceremony', { t: 'dispatch', target: i, task: 'ceremony' }, true);
+  // a revoked or lapsed issuing CA is fixed at the root: offer that here, where the symptom is
+  if (t.issuer === 'intermediate' && (n.revoked || n.certExp - s.time < 40)) {
+    const root = s.types.findIndex((x) => x.issuer === 'root');
+    if (root >= 0) add('ceremony', 'Key ceremony at root', { t: 'dispatch', target: root, task: 'ceremony' }, true);
+  }
   if (t.rebootTime && t.actions.includes('reboot')) {
     const rr = remoteReason(s, i);
     if (rr && n.on) add('reboot', 'Reboot (crew)', { t: 'dispatch', target: i, task: 'reboot' });
@@ -587,5 +592,37 @@ export function suggestedActions(s: Sim, i: number): { id: string; label: string
   }
   if (t.consumes && s.has('shedding')) add('priority', n.prio === 0 ? 'Priority: normal' : 'Priority: low', { t: 'priority', node: i, level: n.prio === 0 ? 1 : 0 });
   if (t.physical && t.actions.includes('toggle')) add('power', n.on ? 'Switch off' : 'Switch on', { t: 'power', node: i, on: !n.on }, !n.on);
+  return out;
+}
+
+/**
+ * Actions that make sense for a link. Shared by the UI and the reference
+ * controller so both see the same options. When SCADA cannot reach either
+ * end of a power line, its breaker is offered as a crew task instead.
+ */
+export function suggestedLinkActions(s: Sim, j: number): { id: string; label: string; action: Action; reason: string | null; hot: boolean }[] {
+  const out: { id: string; label: string; action: Action; reason: string | null; hot: boolean }[] = [];
+  const l = s.links[j];
+  if (!l) return out;
+  const k = s.kinds[j]!;
+  const ref = LINK_BASE + j;
+  const broken = (l.faults & (LF.CUT | LF.TRIPPED)) !== 0;
+  if (k.physical && (broken || l.hp < 1)) {
+    const a: Action = { t: 'dispatch', target: ref, task: 'repair' };
+    out.push({ id: 'repair', label: 'Repair', action: a, reason: validateAction(s, a), hot: (l.faults & LF.CUT) !== 0 || l.hp < 0.5 });
+  }
+  if (k.physical && !(l.faults & LF.CUT) && (k.medium === 'power' || s.has('routing'))) {
+    // a protection trip leaves the switch nominally closed with the trip flag set: re-closing resets it
+    const tripped = (l.faults & LF.TRIPPED) !== 0;
+    const close = tripped || !l.closed;
+    const a: Action = { t: 'breaker', link: j, closed: close };
+    const label = tripped ? 'Reset breaker' : k.medium === 'power' ? (close ? 'Close breaker' : 'Open breaker') : close ? 'Enable link' : 'Disable link';
+    const hot = tripped;
+    const reason = validateAction(s, a);
+    if (reason && reason.startsWith('no SCADA')) {
+      const c: Action = { t: 'dispatch', target: ref, task: close ? 'switch:close' : 'switch:open' };
+      out.push({ id: 'breaker', label: `${label} (crew)`, action: c, reason: validateAction(s, c), hot });
+    } else out.push({ id: 'breaker', label, action: a, reason, hot });
+  }
   return out;
 }

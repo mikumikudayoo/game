@@ -315,7 +315,7 @@ export function nominalCapacity(s: Sim, u: number): number {
     const t = s.types[unit.node]!;
     const n = s.nodes[unit.node]!;
     const def = s.reg.service(unit.svc);
-    const cpu = (t.compute?.cpu ?? 100) * n.scale * (n.hp < 0.5 ? 0.5 + n.hp : 1);
+    const cpu = (t.compute?.cpu ?? 100) * n.scale * n.perf * (n.hp < 0.5 ? 0.5 + n.hp : 1);
     const share = Math.max(1, n.units.length);
     return Math.max(1, cpu / Math.max(0.05, def.cpu) / share);
   }

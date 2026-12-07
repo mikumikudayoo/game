@@ -252,6 +252,8 @@ export interface NodeDef {
   name?: string;
   /** consumers: population scale; providers: capacity scale */
   scale?: number;
+  /** newer hardware: multiplies router, substation and compute capacity, not size or power draw */
+  perf?: number;
   /** consumers: 0 low, 1 normal, 2 critical */
   prio?: number;
   /** 0 residential .. 1 business */
@@ -366,6 +368,12 @@ export interface ScenarioDef {
   pressure?: number;
   /** players (co-op scaling applied) */
   players?: number;
+  /**
+   * Uptime the reference controller reached on this level, recorded offline.
+   * Star thresholds are set relative to it, so three stars means matching a
+   * fast, accurate operator on this particular level.
+   */
+  par?: number;
   tags?: string[];
 }
 
@@ -406,8 +414,11 @@ export interface NodeState {
   coolNeed: number;
   coolGot: number;
   cpuUse: number;
+  perf: number;
   mem: number;
   gc: number;
+  /** fraction of recent time spent in GC pauses (smoothed over ~6 s) */
+  gcDuty: number;
   boot: number;
   skew: number;
   drift: number;
@@ -475,6 +486,8 @@ export interface UnitState {
   prioDemand: number;
   served: number;
   q: number;
+  /** quality smoothed over about a second, for incident detection */
+  qs: number;
   lat: number;
   warm: number;
   hit: number;

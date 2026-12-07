@@ -1,7 +1,7 @@
 /**
  * Contextual actions for whatever is selected, with icons for the radial menu.
  */
-import { type Action, LF, LINK_BASE, type Ref, type Sim, suggestedActions, validateAction } from '@entropy/engine';
+import { type Action, LINK_BASE, type Ref, type Sim, suggestedActions, suggestedLinkActions } from '@entropy/engine';
 import type { IconName } from './dom.ts';
 
 export interface UiAction {
@@ -49,21 +49,7 @@ function iconFor(id: string, a: Action): IconName {
 export function actionsFor(sim: Sim, ref: Ref): UiAction[] {
   if (ref < 0) return [];
   if (ref >= LINK_BASE) {
-    const j = ref - LINK_BASE;
-    const l = sim.links[j]!;
-    const k = sim.kinds[j]!;
-    const out: UiAction[] = [];
-    const broken = (l.faults & (LF.CUT | LF.TRIPPED)) !== 0;
-    if (k.physical && (broken || l.hp < 1)) {
-      const a: Action = { t: 'dispatch', target: ref, task: 'repair' };
-      out.push({ id: 'repair', label: 'Repair', icon: 'wrench', action: a, reason: validateAction(sim, a), hot: broken });
-    }
-    if (k.physical && !(l.faults & LF.CUT) && (k.medium === 'power' || sim.has('routing'))) {
-      const a: Action = { t: 'breaker', link: j, closed: !l.closed };
-      const label = k.medium === 'power' ? (l.closed ? 'Open breaker' : 'Close breaker') : l.closed ? 'Disable link' : 'Enable link';
-      out.push({ id: 'breaker', label, icon: 'breaker', action: a, reason: validateAction(sim, a), hot: !l.closed && (l.faults & LF.TRIPPED) !== 0 });
-    }
-    return out;
+    return suggestedLinkActions(sim, ref - LINK_BASE).map((x) => ({ ...x, icon: x.id === 'repair' ? 'wrench' : 'breaker' }));
   }
   return suggestedActions(sim, ref)
     .filter((s) => s.action)

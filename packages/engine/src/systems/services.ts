@@ -239,7 +239,7 @@ export function unitCapacity(s: Sim, u: number): number {
     if (t.heat && s.has('cooling')) c *= thermalFactor(n.temp);
   }
   c *= unit.warm;
-  if (n.gc > 0) c *= 0.15;
+  if (n.gc > 0) c *= 0.5;
   if (unit.deadlock) c = 0;
   if (unit.rotating > 0) c *= 0.5;
   if (unit.state === UnitRun.Migrating) c *= 0.5;
@@ -251,7 +251,7 @@ function allocateCpu(s: Sim): void {
   for (const n of s.nodes) {
     const t = s.types[n.i]!;
     if (!t.compute || !n.units.length) continue;
-    let C = t.compute.cpu * n.scale * (n.hp < 0.5 ? 0.4 + n.hp : 1);
+    let C = t.compute.cpu * n.scale * n.perf * (n.hp < 0.5 ? 0.4 + n.hp : 1);
     if (s.has('cooling') && t.heat) C *= thermalFactor(n.temp);
     if (!n.alive) C = 0;
     const ids = n.units.filter((u) => {
@@ -357,6 +357,9 @@ export function restartUnit(s: Sim, u: number): void {
   s.routing.dirty = true;
 }
 
+const GC_PAUSE = 0.45;
+const GC_TRIGGER = 0.78;
+
 function memorySystem(s: Sim): void {
   if (!s.has('memory')) return;
   const dt = s.dt;
@@ -375,11 +378,15 @@ function memorySystem(s: Sim): void {
       if (unit.state === UnitRun.Running || unit.state === UnitRun.Migrating) live += unit.mem;
     }
     if (n.gc > 0) {
+      // collection frees garbage over the pause, not all at the end: a pause
+      // that only released memory once it finished would let the queue it
+      // causes push the host into the OOM killer
       n.gc -= dt;
-      if (n.gc <= 0) n.garbage *= 0.08;
+      n.garbage *= Math.pow(0.08, Math.min(dt, n.gc + dt) / GC_PAUSE);
     }
     n.mem = 0.08 + live + n.garbage;
-    if (n.gc <= 0 && n.mem > 0.82) n.gc = 0.45;
+    if (n.gc <= 0 && n.mem > GC_TRIGGER) n.gc = GC_PAUSE;
+    n.gcDuty += ((n.gc > 0 ? 1 : 0) - n.gcDuty) * Math.min(1, dt / 6);
     if (n.mem >= 1) {
       // OOM killer: the largest process dies
       let worst = -1;
@@ -601,6 +608,7 @@ function resolveService(s: Sim, pool: FlowPool, svc: string): void {
       qp *= f;
     }
     u.q = clamp01(q);
+    u.qs = approach(u.qs, u.q, s.dt, 0.8);
     u.qp = clamp01(qp);
     // blame
     if (u.q >= 0.8) {
@@ -855,7 +863,7 @@ export function servicesSystem(s: Sim): void {
     const t = s.types[i]!;
     if (!t.router) continue;
     const n = s.nodes[i]!;
-    n.xload = pool.transit[i]! / (t.router.cap * n.scale * (n.hp < 0.5 ? 0.4 + n.hp : 1));
+    n.xload = pool.transit[i]! / (t.router.cap * n.scale * n.perf * (n.hp < 0.5 ? 0.4 + n.hp : 1));
   }
   // appliance load
   for (const u of s.units) {

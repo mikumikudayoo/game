@@ -22,6 +22,32 @@ const GEN_TRIPPED = 3;
 
 export { GEN_OFF, GEN_STARTING, GEN_ON, GEN_TRIPPED };
 
+/**
+ * Does this generator need grid power to start? Only once the black start
+ * mechanic is in play: before that, every plant can restart on its own, so
+ * a level that teaches basic power never strands the player in the dark.
+ */
+/**
+ * Can an under-supplied island collapse? Only when the player has tools to
+ * prevent it: load shedding must be in play, and before black start is
+ * taught a plant that is still ramping up after a restart is allowed to pick
+ * its load back up slowly (a long brownout) instead of tripping again.
+ */
+function canCollapse(s: Sim, sources: number[]): boolean {
+  if (!s.has('shedding')) return false;
+  if (s.has('blackstart')) return true;
+  for (const i of sources) {
+    const g = s.types[i]!.gen!;
+    const n = s.nodes[i]!;
+    if (g.kind === 'plant' && n.gState === GEN_ON && n.gOut < g.cap * n.scale * 0.9) return false;
+  }
+  return true;
+}
+
+function needsCranking(s: Sim, g: { blackStart?: boolean; kind: string }): boolean {
+  return !g.blackStart && g.kind !== 'genset' && s.has('blackstart');
+}
+
 class UF {
   p: Int32Array;
   constructor(n: number) {
@@ -140,7 +166,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
     if (n.gState === GEN_STARTING) {
       n.gTimer -= dt;
       // non black-start units need auxiliary power from the grid while starting
-      if (!g.blackStart && g.kind !== 'genset' && n.gTimer < g.startTime - 0.5 && n.pwr < 0.8) {
+      if (needsCranking(s, g) && n.gTimer < g.startTime - 0.5 && n.pwr < 0.8) {
         n.gState = GEN_OFF;
         n.blame = i;
         n.reason = Reason.NoPower;
@@ -186,7 +212,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
     const n = nodes[i]!;
     let d = 0;
     if (t.power) d = nodePowerDemand(s, i);
-    if (t.gen && n.gState === GEN_STARTING && !t.gen.blackStart) d += (t.gen.aux ?? 0.05) * t.gen.cap * n.scale;
+    if (t.gen && n.gState === GEN_STARTING && needsCranking(s, t.gen)) d += (t.gen.aux ?? 0.05) * t.gen.cap * n.scale;
     demand[i] = d;
     n.pDemand = d;
     if (!t.power) continue;
@@ -224,7 +250,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
       const isl = islandOf(uf.find(i));
       isl.sources.push(i);
       if (t.gen.kind === 'battery') isl.batt.push(i);
-      if (nodes[i]!.gState === GEN_STARTING && !t.gen.blackStart) isl.loads.push(i);
+      if (nodes[i]!.gState === GEN_STARTING && needsCranking(s, t.gen)) isl.loads.push(i);
     } else if (t.hub && conductorUp(s, i)) {
       islandOf(uf.find(i)).hubs.push(i);
     }
@@ -312,7 +338,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
     // frequency + collapse
     let freq = frac;
     const root = isl.root;
-    if (frac < 0.97 && !prime) {
+    if (frac < 0.97 && !prime && canCollapse(s, isl.sources)) {
       const c = (s.collapse.get(root) ?? 0) + dt * s.params.cascadeMult;
       s.collapse.set(root, c);
       if (c > 1.6) {
@@ -343,8 +369,22 @@ export function powerSystem(s: Sim, prime: boolean): void {
       else nodes[i]!.gOut = gen[i]!;
     }
     for (const i of isl.hubs) nodes[i]!.freq = freq;
+    // plant auxiliaries come first: the cranking path is the one load an
+    // operator always protects, so a live black-start unit can restart a
+    // plant even while the rest of the island is short
+    let auxDem = 0;
+    for (const i of isl.loads) if (s.types[i]!.gen && !shedFlag[i]) auxDem += demand[i]!;
+    let auxFrac = frac;
+    let restFrac = frac;
+    if (auxDem > 0 && frac < 1) {
+      let live = 0;
+      for (const i of isl.loads) if (!shedFlag[i]) live += demand[i]!;
+      const supply = live * frac;
+      auxFrac = Math.min(1, supply / auxDem);
+      restFrac = live - auxDem > 1e-9 ? Math.max(0, (supply - auxDem * auxFrac) / (live - auxDem)) : frac;
+    }
     for (const i of isl.loads) {
-      served[i] = shedFlag[i] ? 0 : demand[i]! * frac;
+      served[i] = shedFlag[i] ? 0 : demand[i]! * (s.types[i]!.gen ? auxFrac : restFrac);
       nodes[i]!.freq = freq;
     }
   }
@@ -452,7 +492,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
     const n = nodes[i]!;
     // each unit of flow is counted on the way in and out
     const through = hubThrough[i]! / 2;
-    n.load = t.hub.cap > 0 ? through / (t.hub.cap * n.scale) : 0;
+    n.load = t.hub.cap > 0 ? through / (t.hub.cap * n.scale * n.perf) : 0;
     if (prime) continue;
     if (n.load > 1.05 && !(n.faults & NF.TRIPPED)) {
       n.temp += (n.load - 1) * dt * 0.9 * s.params.cascadeMult;
@@ -471,7 +511,7 @@ export function powerSystem(s: Sim, prime: boolean): void {
     const t = s.types[i]!;
     const n = nodes[i]!;
     if (!t.power) {
-      if (t.gen && n.gState === GEN_STARTING && !t.gen.blackStart) {
+      if (t.gen && n.gState === GEN_STARTING && needsCranking(s, t.gen)) {
         n.pwr = demand[i]! > 1e-9 ? clamp01(served[i]! / demand[i]!) : 0;
       } else n.pwr = 1;
       continue;

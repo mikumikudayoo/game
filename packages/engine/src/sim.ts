@@ -220,13 +220,13 @@ export class Sim {
       const isClock = !!t.clock;
       const n: NodeState = {
         i, id: nd.id, t: nd.type, x: nd.x, y: nd.y, reg: nd.region ?? 0, name: nd.name ?? `${t.short}-${i}`,
-        scale: nd.scale ?? 1, biz: nd.biz ?? 0.3, on: !nd.off, hp: nd.hp ?? 1, wear: nd.wear ?? 0, faults: 0,
+        scale: nd.scale ?? 1, perf: nd.perf ?? 1, biz: nd.biz ?? 0.3, on: !nd.off, hp: nd.hp ?? 1, wear: nd.wear ?? 0, faults: 0,
         alive: true, pwr: 1, pDemand: 0, prio: nd.prio ?? (t.id === 'hospital' ? 2 : 1), outage: 0, cold: 0,
         ups: p.noBackup ? 0 : (t.power?.ups ?? 0),
         gOut: 0, gState: t.gen ? 2 : 0, gTimer: 0,
         soc: t.gen?.storage ? (nd.soc ?? 0.7) * t.gen.storage : 0,
         fuel: t.gen?.fuel ? (nd.fuel ?? 1) * t.gen.fuel : 0,
-        freq: 1, temp: 0.35, coolNeed: 0, coolGot: 0, cpuUse: 0, mem: 0.1, gc: 0, boot: 0,
+        freq: 1, temp: 0.35, coolNeed: 0, coolGot: 0, cpuUse: 0, mem: 0.1, gc: 0, gcDuty: 0, boot: 0,
         skew: 0, drift: isClock ? (nd.drift ?? (buildRng.float() - 0.5) * 0.05) : 0, timeQ: 1,
         certExp: nd.certExp ?? 1e9, issuer: -1, revoked: false, telem: 0, qual: 1, load: 0,
         sat: (t.consumes ?? []).map(() => 1), happy: 1, blame: NONE, reason: Reason.None, crew: -1,
@@ -274,7 +274,7 @@ export class Sim {
     const deps = s.deps.length;
     const u: UnitState = {
       i: this.units.length, svc, node, cluster, state: UnitRun.Running, timer: 0, capBase: cap, queue: 0, policy,
-      demand: 0, prioDemand: 0, served: 0, q: 1, lat: 0, warm: 1, hit: svc === 'cache' ? 0.85 : 0, keyAge: 0,
+      demand: 0, prioDemand: 0, served: 0, q: 1, qs: 1, lat: 0, warm: 1, hit: svc === 'cache' ? 0.85 : 0, keyAge: 0,
       rotating: 0, handshake: 0, leak: 0, deadlock: false, mem: 0.05, role: 0, lag: 0, migrateTo: -1, share: 1, admit: 1,
       grace: s.deps.map((d) => d.grace ?? 0), depQ: new Array(deps).fill(1), standalone, hosted,
       leakRate: 0, qp: 1, wq: 1, cap: cap,

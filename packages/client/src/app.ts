@@ -4,7 +4,9 @@
  */
 import { createGame, type ScenarioDef, type Sim, checkModifiers } from '@entropy/engine';
 import { Renderer, defaultView } from '@entropy/render';
-import { firstCall, brownout, datacenter } from '@entropy/content';
+import { datacenter } from '@entropy/content';
+import { levelNumber, loadLevel } from '@entropy/procgen';
+import { campaignScreen } from './ui/campaign.ts';
 import { audio } from './audio.ts';
 import { GameScreen, type GameConfig, type GameResult, type Mode } from './game.ts';
 import { h, clear, icon } from './ui/dom.ts';
@@ -55,12 +57,11 @@ export class App {
     this.game?.refresh();
   }
 
-  showcase(): ScenarioDef[] {
-    return [firstCall(), brownout(), datacenter()];
-  }
-
+  /** Any playable definition by id: campaign levels are rebuilt from their number. */
   findScenario(id: string): ScenarioDef | null {
-    return this.showcase().find((d) => d.id === id) ?? null;
+    const n = levelNumber(id);
+    if (n !== null && id.startsWith('main:')) return loadLevel(n);
+    return null;
   }
 
   // ------------------------------------------------------------ attract mode
@@ -134,7 +135,7 @@ export class App {
           h('p', { class: 'note' }, `${s.name} · ${totalStars} ★ · ${s.stats.won} shifts survived`),
         ),
         h('nav', { class: 'menu panel', 'aria-label': 'Main menu' },
-          item('play', 'Play', 'levels', () => this.levels(), true),
+          item('play', 'Campaign', '1000 shifts', () => this.levels(), true),
           item('book', 'Reference manual', 'how it works', () => this.openOverlay(manualScreen(() => this.closeOverlay()))),
           item('gear', 'Settings', 'sound, access', () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => {}))),
         ),
@@ -142,25 +143,21 @@ export class App {
     ));
   }
 
-  levels(): void {
+  levels(focus?: number): void {
     this.endGame();
     this.startAttract();
-    const grid = h('div', { class: 'grid' });
-    for (const def of this.showcase()) {
-      const r = save().progress[def.id];
-      grid.append(
-        h('button', { class: 'card panel', onclick: () => { audio.click(); this.play(def, [], 'quick'); } },
-          h('div', { class: 'meta' }, def.level ? `Level ${def.level}` : 'Showcase'),
-          h('h3', null, def.title),
-          h('p', null, def.brief),
-          h('div', { class: 'stars', 'aria-label': `${r?.stars ?? 0} of 3 stars` }, '★'.repeat(r?.stars ?? 0) + '☆'.repeat(3 - (r?.stars ?? 0))),
-        ),
-      );
-    }
-    this.show(h('div', { class: 'screen' },
-      h('div', { class: 'screen-head' }, h('button', { class: 'btn', onclick: () => this.title() }, '← Back'), h('h1', null, 'Levels')),
-      h('div', { class: 'screen-body' }, grid),
-    ));
+    this.show(campaignScreen({ back: () => this.title(), play: (n) => this.playLevel(n) }, focus));
+  }
+
+  /** Build a campaign level (up to a second on a big map), then start it. */
+  playLevel(n: number): void {
+    const wait = h('div', { class: 'screen' }, h('div', { class: 'preparing panel', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), `Preparing level ${n}…`));
+    this.show(wait);
+    // two frames: one to paint the notice, one to be sure it is on screen
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const def = loadLevel(n);
+      this.play(def, [], 'campaign');
+    }));
   }
 
   play(def: ScenarioDef, mods: string[], mode: Mode, extra: Partial<GameConfig> = {}): void {
@@ -171,7 +168,7 @@ export class App {
     const cfg: GameConfig = {
       def, mods, mode,
       onEnd: (r) => this.results(r),
-      onQuit: () => this.levels(),
+      onQuit: () => this.levels(def.level),
       onRestart: () => this.play(def, mods, mode, extra),
       openSettings: () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => this.game?.refresh())),
       openManual: () => this.openOverlay(manualScreen(() => this.closeOverlay())),
@@ -231,9 +228,10 @@ export class App {
       h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · diagnosis ${Math.round(r.score.diagnostic * 100)}% · best chain ×${r.score.bestCombo} · ${r.score.prevented} failures prevented`),
       tokens ? h('p', null, `+${tokens} recovery capsule token${tokens > 1 ? 's' : ''}`) : null,
       h('div', { class: 'row-buttons', style: 'margin-top:14px' },
-        h('button', { class: 'btn', onclick: () => this.levels() }, 'Levels'),
+        h('button', { class: 'btn', onclick: () => this.levels(r.def.level) }, 'Campaign'),
+        won && r.def.id.startsWith('main:') && r.def.level ? h('button', { class: 'btn primary', onclick: () => this.playLevel(r.def.level! + 1) }, icon('play'), 'Next level') : null,
         h('button', { class: 'btn', onclick: () => this.play(r.def, r.mods, r.mode, { watch: r.replay }) }, icon('film'), 'Watch replay'),
-        h('button', { class: `btn${won ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode) }, icon('reboot'), 'Retry'),
+        h('button', { class: `btn${won ? '' : ' primary'}`, onclick: () => this.play(r.def, r.mods, r.mode) }, icon('reboot'), won ? 'Replay' : 'Retry'),
       ),
     );
     this.endGame();
