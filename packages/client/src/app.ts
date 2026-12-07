@@ -7,7 +7,7 @@ import { Renderer, defaultView } from '@entropy/render';
 import { datacenter, lookOf } from '@entropy/content';
 import {
   dailyLevel, decodeChallenge, defFingerprint, encodeChallenge, endlessLevel, levelId, levelNumber, loadLevel, modeLock, newSeed, previewLevel,
-  resolveScenario, sandboxLevel, weeklyLevel,
+  MAIN, resolveScenario, sandboxLevel, weeklyLevel,
 } from '@entropy/procgen';
 import type { RaceStanding, SavedReplay, ServerMsg } from '@entropy/protocol';
 import { campaignScreen } from './ui/campaign.ts';
@@ -25,6 +25,7 @@ import { LocalDriver } from './driver.ts';
 import { NetClient, NetDriver, wsUrl } from './net.ts';
 import { cloud } from './sync.ts';
 import { save, commit, record } from './store.ts';
+import { devEnabled, Spectator, type SpectatorStatus } from './spectator.ts';
 
 export class App {
   private game: GameScreen | null = null;
@@ -41,6 +42,7 @@ export class App {
   /** cleanup for the current screen (unsubscribes from the multiplayer model) */
   private cleanup: (() => void) | null = null;
   private onTitle = false;
+  private spectator: Spectator | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
@@ -176,6 +178,7 @@ export class App {
           item('calendar', 'Modes', 'daily, endless, sandbox', () => this.modes()),
           item('users', 'Multiplayer', 'co-op and races', () => this.multiplayer()),
           item('capsule', 'Locker', s.capsules.tokens ? `${s.capsules.tokens} capsule${s.capsules.tokens > 1 ? 's' : ''} to open` : 'cosmetics', () => this.locker()),
+          ...(devEnabled() ? [item('film', 'Spectator (dev)', 'watch the bot play', () => this.spectate())] : []),
           item('film', 'Replays', `${s.replays.length} saved`, () => this.replays()),
           item('book', 'Reference manual', 'how it works', () => this.openOverlay(manualScreen(() => this.closeOverlay()))),
           item('gear', 'Settings', 'sound, access, profile', () => this.openOverlay(settingsScreen(() => this.closeOverlay(), () => { this.stopAttract(); this.startAttract(); }))),
@@ -209,6 +212,29 @@ export class App {
   /** Build a campaign level (up to a second on a big map), then start it. */
   playLevel(n: number): void {
     this.prepare(`Preparing level ${n}…`, () => this.play(loadLevel(n), this.campaignMods, 'campaign'));
+  }
+
+  /** Developer only: watch the reference bot play campaign level `n` (any level, unlocked or not). */
+  spectate(n?: number): void {
+    if (!devEnabled()) return;
+    const sp = (this.spectator ??= new Spectator({ open: (k) => this.spectate(k), quit: () => this.title(), count: MAIN.count }));
+    sp.level = sp.clampLevel(n ?? sp.level);
+    this.play(loadLevel(sp.level), [], 'campaign', sp.config());
+  }
+
+  /** Scripted control for browser automation; only handed out when dev mode is on. */
+  spectatorApi(): NonNullable<Window['__spectator']> | null {
+    if (!devEnabled()) return null;
+    const sp = (): Spectator => {
+      if (!this.spectator) this.spectate(1);
+      return this.spectator!;
+    };
+    return {
+      setLevel: (n) => this.spectate(n),
+      setSpeed: (v) => sp().setSpeed(v),
+      setPreset: (name) => sp().setPreset(name as never),
+      status: (): SpectatorStatus => (this.spectator ? this.spectator.status() : { level: null, tick: 0, time: 0, status: 'idle', score: 0 }),
+    };
   }
 
   modes(): void {

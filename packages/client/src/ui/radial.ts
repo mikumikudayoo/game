@@ -75,6 +75,11 @@ export class Radial {
     }
   }
 
+  /** Mark entry `i` as the chosen action (spectator mode); -1 clears. */
+  highlight(i: number): void {
+    this.buttons.forEach((b, k) => b.classList.toggle('chosen', k === i));
+  }
+
   trigger(i: number): boolean {
     const b = this.buttons[i];
     if (!b) return false;

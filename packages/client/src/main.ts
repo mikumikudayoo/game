@@ -4,6 +4,9 @@ import { save } from './store.ts';
 const app = mount();
 // exposed for browser automation tests and debugging
 (window as unknown as { entropy: unknown }).entropy = { app, save };
+// developer spectator control (only with ?dev=1)
+const spectatorApi = app.spectatorApi();
+if (spectatorApi) window.__spectator = spectatorApi;
 
 // Offline support for the installable web app. The dev server has no sw.js,
 // so registration fails quietly there; the Android build ships its files in

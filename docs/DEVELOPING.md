@@ -79,3 +79,15 @@ Output: `android/app/build/outputs/apk/debug/app-debug.apk` (about 5 MB). Instal
 The web assets are copied at sync time and are not committed. Run `android:sync` after any client change. The service worker is not registered inside the app (`main.ts` skips it when running natively).
 
 Not verified: running the APK on a device or emulator. The build was done in a container with no emulator, so launch, touch input, orientation changes and save/load inside the WebView are untested. The debug APK is signed with the debug key; there is no release signing setup.
+
+## Spectator mode (developer only)
+
+Open the client with `?dev=1` (remembered in localStorage; `?dev=0` turns it off). The title menu then has "Spectator (dev)". Normal play has no entry and no code path to it.
+
+- Pick any campaign level from 1 to the manifest count, locked or not, with the number box or the arrows. Choose the bot preset (expert or casual).
+- Speed is Pause, 0.5x, 1x, 2x, 4x or 8x. The step stays 20 Hz; only the number of steps per frame changes.
+- Toggles: blame chains for open incidents, the bot's target and queued actions, per-node health and load, and a tick, time and score line.
+- The bot decides every 4 ticks. Each action plays as a 0.4 s cursor sequence (move, tap, radial menu with the action marked), then goes through the normal action path. The delay is counted in ticks, so results do not depend on speed. A headless bot run applies actions at once, so scores can differ slightly.
+- `?cursor=1` forces the cursor on and starts the panel collapsed, for recordings.
+- Scripts: `window.__spectator.setLevel(n)`, `.setSpeed(v)` (0 pauses), `.setPreset('expert'|'casual')`, `.status()` returning `{level, tick, time, status, score}`.
+- Runs are not saved: no progress, stats or replays are written.

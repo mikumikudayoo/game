@@ -47,7 +47,16 @@ export interface GameResult {
   rewinds?: number;
 }
 
+/** Developer spectator mode (spectator.ts): drives the sim, draws overlays, never saves anything. */
+export interface SpectatorHook {
+  attach(game: GameScreen, root: HTMLElement): void;
+  /** every frame, after the simulation advanced and before drawing */
+  frame(): void;
+  detach(): void;
+}
+
 export interface GameConfig {
+  spectator?: SpectatorHook;
   def: ScenarioDef;
   mods: string[];
   mode: Mode;
@@ -101,6 +110,7 @@ export class GameScreen {
   private rewindBuf: RewindBuffer | null = null;
   /** the defeat bar, while a lost run is waiting for the player's choice */
   private defeat: { bar: HTMLElement; reason: string } | null = null;
+  private radialHl = -1;
 
   constructor(private canvas: HTMLCanvasElement, private host: HTMLElement, private cfg: GameConfig) {
     const chk = checkModifiers(cfg.mods, cfg.def.mechanics);
@@ -142,9 +152,9 @@ export class GameScreen {
       this.root.append(this.fpsEl);
     }
     host.append(this.root);
-    if (cfg.def.tutorial?.length && !cfg.watch) this.tutorial = new Tutorial(cfg.def.tutorial, this.sim);
-    if (!cfg.watch && !this.sim.params.sandbox) this.nudger = new Nudger(this.sim, nudgeDelay(cfg.def));
-    if (!cfg.watch) this.markFresh();
+    if (cfg.def.tutorial?.length && !cfg.watch && !cfg.spectator) this.tutorial = new Tutorial(cfg.def.tutorial, this.sim);
+    if (!cfg.watch && !cfg.spectator && !this.sim.params.sandbox) this.nudger = new Nudger(this.sim, nudgeDelay(cfg.def));
+    if (!cfg.watch && !cfg.spectator) this.markFresh();
 
     this.gestures = new Gestures(canvas, {
       tap: (x, y, touch) => this.tap(x, y, touch),
@@ -216,6 +226,7 @@ export class GameScreen {
     if (window.innerHeight <= 420 || window.innerWidth <= 560) this.hud.foldFeed(true);
     if (cfg.watch || cfg.quickStart) this.speed = 1;
     else this.showIntro();
+    cfg.spectator?.attach(this, this.root);
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
@@ -317,6 +328,7 @@ export class GameScreen {
       this.view.nudge = this.nudger.view;
       this.radial.nudge(this.nudger.pulse && !this.view.reducedMotion ? 'pulse' : this.nudger.pulse ? 'mark' : null);
     }
+    this.cfg.spectator?.frame();
     this.renderer.draw(sim, this.view, t / 1000, dt);
     // radial follows the selection on screen
     const sel = this.view.selected;
@@ -327,6 +339,7 @@ export class GameScreen {
       if (sx > -40 && sy > -40 && sx < this.renderer.camera.w + 40 && sy < this.renderer.camera.h + 40) this.radial.show(list, sx, sy, this.renderer.camera.w, this.renderer.camera.h);
       else this.radial.hide();
     } else this.radial.hide();
+    this.radial.highlight(this.radialHl);
     // DOM updates at 8 Hz
     this.uiTimer += dt;
     if (this.uiTimer > 0.125) {
@@ -463,7 +476,7 @@ export class GameScreen {
 
   private finish(status: 'won' | 'lost', reason: string): void {
     if (this.ended) return;
-    if (!this.cfg.watch) this.meet([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
+    if (!this.cfg.watch && !this.cfg.spectator) this.meet([...this.sim.nodes.map((n) => n.t), ...this.sim.links.map((l) => l.k)]);
     if (status === 'won') audio.won();
     else audio.lost();
     audio.ambience(0, false);
@@ -803,6 +816,20 @@ export class GameScreen {
     this.applySettings();
   }
 
+  /** Spectator: send an action through the same path as a tap on the radial menu. */
+  perform(action: Action, target: Ref): void {
+    this.issue(action, target);
+  }
+
+  /** Spectator: mark one radial entry (index into the shown list) as the chosen one, -1 for none. */
+  setRadialHighlight(i: number): void {
+    this.radialHl = i;
+  }
+
+  get selected(): Ref {
+    return this.view.selected;
+  }
+
   /** Crews currently idle, for the bot/tests. */
   idleCrews(): number {
     return this.sim.crews.filter((c) => c.mode === CrewMode.Idle).length;
@@ -816,6 +843,7 @@ export class GameScreen {
     this.ended = true;
     cancelAnimationFrame(this.raf);
     this.gestures.dispose();
+    this.cfg.spectator?.detach();
     this.driver.dispose();
     window.removeEventListener('keydown', this.keyHandler);
     window.removeEventListener('resize', this.resizeHandler);

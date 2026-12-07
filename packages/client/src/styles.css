@@ -837,3 +837,17 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 .link-out { width: 100%; box-sizing: border-box; min-height: 40px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 10px; font: 12px monospace; }
 .race-list { margin-top: 10px; text-align: left; }
 .mp-panel { padding: 14px 16px; }
+
+/* developer spectator mode (spectator.ts) */
+.spec-panel { position: absolute; right: 8px; bottom: 8px; width: 224px; padding: 6px 8px; font-size: 11px; z-index: 5; }
+.spec-head { all: unset; cursor: pointer; font-weight: 700; color: var(--accent); }
+.spec-row { display: flex; gap: 4px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+.spec-row .btn { padding: 2px 6px; min-height: 0; font-size: 11px; }
+.spec-row .btn.on { border-color: var(--accent); color: var(--accent); }
+.spec-row input, .spec-row select { font-size: 11px; background: #0b1020; color: inherit; border: 1px solid #2a3558; border-radius: 4px; }
+.spec-checks { display: grid; gap: 2px; }
+.spec-readout { font: 11px monospace; color: #9aa7c7; margin-top: 2px; }
+.spec-cursor, .spec-ripple { position: absolute; left: 0; top: 0; z-index: 4; }
+.spec-cursor { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 2px solid #fff; box-shadow: 0 0 10px rgba(45, 226, 230, 0.8); }
+.spec-ripple { width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 3px solid #2de2e6; }
+.radial button.chosen { outline: 3px solid #fff; outline-offset: 3px; border-color: var(--accent); background: rgba(45, 226, 230, 0.25); transform-origin: center; }
