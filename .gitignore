@@ -15,3 +15,4 @@ dist/
 .env
 coverage/
 packages/tools/scratch/
+.claude/worktrees/
