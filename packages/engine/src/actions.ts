@@ -151,7 +151,11 @@ export function validateAction(s: Sim, a: Action): string | null {
         if (l.virt !== 0) return 'radio links cannot be repaired';
         if (l.crew >= 0 && l.crew !== crew) return 'a crew is already on it';
         if (task === 'repair' && l.hp >= 1 && !(l.faults & (LF.CUT | LF.TRIPPED))) return 'nothing to repair';
-        if (task.startsWith('switch') && !s.reg.link(l.k).physical) return 'cannot switch';
+        if (task.startsWith('switch')) {
+          const kind = s.reg.link(l.k);
+          if (!kind.physical || (kind.medium !== 'power' && !s.has('routing'))) return 'cannot switch';
+          if (l.faults & LF.CUT) return 'line is cut: repair it';
+        }
         return null;
       }
       const n = s.nodes[a.target]!;
@@ -192,8 +196,8 @@ export function validateAction(s: Sim, a: Action): string | null {
       if (typeof a.closed !== 'boolean') return 'bad switch';
       if (!linkOk(s, a.link)) return 'bad link';
       const l = s.links[a.link]!;
-      if (l.virt !== 0) return 'not switchable';
       const k = s.kinds[a.link]!;
+      if (l.virt !== 0 || !k.physical || (k.medium !== 'power' && !s.has('routing'))) return 'not switchable';
       if (k.medium === 'power' && s.has('scada')) {
         const ra = s.types[l.a]!.scada ? s.nodes[l.a]!.scadaQ >= 0.5 : false;
         const rb = s.types[l.b]!.scada ? s.nodes[l.b]!.scadaQ >= 0.5 : false;
@@ -205,6 +209,7 @@ export function validateAction(s: Sim, a: Action): string | null {
     case 'priority':
       if (!nodeOk(s, a.node) || !s.types[a.node]!.consumes) return 'not a consumer';
       if (![0, 1, 2].includes(a.level)) return 'bad level';
+      if (!s.has(a.level === 2 ? 'priority' : 'shedding')) return 'load priority is not available yet';
       return null;
     case 'start': {
       if (!nodeOk(s, a.node)) return 'bad node';
@@ -227,6 +232,9 @@ export function validateAction(s: Sim, a: Action): string | null {
     case 'throttle':
     case 'share': {
       if (!unitOk(s, a.unit)) return 'bad unit';
+      if (a.t === 'share') {
+        if (!s.has('compute')) return 'CPU scheduling is not available yet';
+      } else if (!s.has('queues') || s.reg.service(s.units[a.unit]!.svc).kind !== 'request') return 'no request queue controls here';
       if (a.t === 'throttle' && !finite(a.admit, Number.MIN_VALUE, 1)) return 'bad level';
       if (a.t === 'share' && !finite(a.share, 0.25, 4)) return 'bad share';
       if (a.t === 'policy' && a.policy !== 0 && a.policy !== 1) return 'bad policy';
@@ -241,6 +249,7 @@ export function validateAction(s: Sim, a: Action): string | null {
       if (!s.nodes[u.node]!.alive) return 'host is down';
       if (a.t === 'kill' && !u.deadlock) return 'no deadlock';
       if (a.t === 'rotate') {
+        if (!s.has('keys')) return 'key rotation is not available yet';
         if (!s.reg.service(u.svc).secure) return 'no keys to rotate';
         if (u.rotating > 0) return 'already rotating';
       }
@@ -255,6 +264,7 @@ export function validateAction(s: Sim, a: Action): string | null {
       return 'leaders are elected: restore a majority instead';
     }
     case 'migrate': {
+      if (!s.has('virtualization')) return 'migration is not available yet';
       if (!unitOk(s, a.unit) || !nodeOk(s, a.to)) return 'bad target';
       const u = s.units[a.unit]!;
       if (!u.hosted) return 'built into the hardware';
@@ -269,6 +279,7 @@ export function validateAction(s: Sim, a: Action): string | null {
       return remoteReason(s, a.to);
     }
     case 'spawn': {
+      if (!s.has('virtualization')) return 'new instances are not available yet';
       if (!nodeOk(s, a.node)) return 'bad node';
       const t = s.types[a.node]!;
       const n = s.nodes[a.node]!;

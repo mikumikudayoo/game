@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadLevel } from '../../procgen/src/index.ts';
 import { createGame, playReplay, recordReplay } from './replay.ts';
+import { validateAction } from './actions.ts';
 import { stateHash } from './snapshot.ts';
 import type { Sim } from './sim.ts';
 
@@ -53,4 +54,21 @@ describe('co-op scaling', () => {
     expect(r.players).toBe(6);
     expect(stateHash(playReplay(def, r))).toBe(r.finalHash);
   });
+});
+
+test('validated gameplay actions respect component and campaign introductions', () => {
+  const phone = createGame(loadLevel(1));
+  const district = phone.nodes.find(n => phone.types[n.i]!.consumes)!.i;
+  expect(validateAction(phone, { t: 'priority', node: district, level: 2 })).toBeTruthy();
+  expect(validateAction(phone, { t: 'throttle', unit: 0, admit: 0.6 })).toBeTruthy();
+  expect(validateAction(phone, { t: 'policy', unit: 0, policy: 1 })).toBeTruthy();
+  expect(validateAction(phone, { t: 'share', unit: 0, share: 2 })).toBeTruthy();
+  expect(validateAction(phone, { t: 'breaker', link: 0, closed: false })).toBeTruthy();
+
+  const grid = createGame(loadLevel(120));
+  const target = grid.nodes.find(n => grid.types[n.i]!.consumes)!.i;
+  expect(validateAction(grid, { t: 'priority', node: target, level: 0 })).toBeNull();
+  expect(validateAction(grid, { t: 'priority', node: target, level: 2 })).toBeTruthy();
+  const late = createGame(loadLevel(128));
+  expect(validateAction(late, { t: 'priority', node: late.nodes.find(n => late.types[n.i]!.consumes)!.i, level: 2 })).toBeNull();
 });
