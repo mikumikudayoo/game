@@ -32,6 +32,7 @@ try {
   await gallery();
   await page.getByRole('button', { name: scenario.title }).tap();
   await page.getByRole('button', { name: /Start shift/ }).tap();
+  await page.getByRole('button', { name: /^Incidents/ }).tap();
   await page.locator('.feed li.root button').first().tap();
   await page.getByRole('menuitem', { name: 'Repair', exact: true }).tap();
   await page.locator('.feed li.empty').waitFor({ timeout: 60000 });
