@@ -469,7 +469,7 @@ export class GameScreen {
     audio.ambience(0, false);
     const sim = this.sim;
     const score = computeScore(sim, this.multiplier);
-    const replay = recordReplay(sim, this.cfg.mods, 1);
+    const replay = recordReplay(sim, this.cfg.mods);
     // let the last frame breathe before the results screen
     setTimeout(() => {
       this.cfg.onEnd({ status, reason, score, def: this.cfg.def, mods: this.cfg.mods, mode: this.cfg.mode, replay, time: sim.time, ranked: this.ranked, rewinds: this.rewindBuf?.count });

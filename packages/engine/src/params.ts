@@ -67,6 +67,10 @@ export interface SimParams {
   supervisorDelay: number;
   /** sandbox: trust cannot end the run, and the player may inject events */
   sandbox: boolean;
+  /** players sharing this simulation (co-op); 1 for single player */
+  players: number;
+  /** co-op only: extra faults per second on top of the scenario (0 for single player) */
+  coopRate: number;
 }
 
 export function defaultParams(): SimParams {
@@ -98,6 +102,8 @@ export function defaultParams(): SimParams {
     linkCapMult: 1,
     weatherMult: 1,
     hintOverride: -1,
+    players: 1,
+    coopRate: 0,
     telemetryDelay: 0,
     telemetryNoise: 0,
     iron: false,
@@ -105,5 +111,26 @@ export function defaultParams(): SimParams {
     electionTime: 3,
     supervisorDelay: 0,
     sandbox: false,
+  };
+}
+
+/**
+ * Co-op scaling for a team of `players` sharing one map. Every extra player
+ * brings a crew and some budget, and the map gets more to do: extra faults
+ * at about one per 45 s per extra player, and slightly faster wear. With one
+ * player this returns the params unchanged, so single-player runs and their
+ * replays are not affected.
+ */
+export function applyCoop(p: SimParams, players: number): SimParams {
+  const n = Math.max(1, Math.min(8, Math.floor(players)));
+  if (n === 1) return p;
+  const extra = n - 1;
+  return {
+    ...p,
+    players: n,
+    crewDelta: p.crewDelta + extra,
+    budgetMult: p.budgetMult * (1 + 0.3 * extra),
+    hazardMult: p.hazardMult * (1 + 0.25 * extra),
+    coopRate: 0.022 * extra,
   };
 }

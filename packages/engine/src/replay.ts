@@ -4,7 +4,7 @@
  */
 import { Sim, type TimedAction } from './sim.ts';
 import type { ScenarioDef } from './types.ts';
-import { defaultParams, type SimParams } from './params.ts';
+import { applyCoop, defaultParams, type SimParams } from './params.ts';
 import { applyModifierParams, applyModifierTransforms, checkModifiers } from './modifiers.ts';
 import { stateHash } from './snapshot.ts';
 
@@ -21,18 +21,21 @@ export interface ReplayData {
   status: string;
 }
 
-/** Build a ready-to-run simulation for a scenario with modifiers applied. */
-export function createGame(def: ScenarioDef, mods: string[] = [], extra: Partial<SimParams> = {}): Sim {
+/**
+ * Build a ready-to-run simulation for a scenario with modifiers applied.
+ * `players` above 1 applies co-op scaling (see applyCoop).
+ */
+export function createGame(def: ScenarioDef, mods: string[] = [], extra: Partial<SimParams> = {}, players = 1): Sim {
   const chk = checkModifiers(mods, def.mechanics);
   if (!chk.ok) throw new Error(chk.errors.join('; '));
   const tdef = mods.length ? applyModifierTransforms(def, mods) : def;
-  const params = { ...applyModifierParams(mods, defaultParams()), ...extra };
+  const params = applyCoop({ ...applyModifierParams(mods, defaultParams()), ...extra }, players);
   // the definition says whether it is a sandbox, so replays and joins agree without extra flags
   if (def.tags?.includes('sandbox')) params.sandbox = true;
   return new Sim(tdef, { params });
 }
 
-export function recordReplay(sim: Sim, mods: string[], players = 1): ReplayData {
+export function recordReplay(sim: Sim, mods: string[], players = sim.params.players): ReplayData {
   return {
     v: 1,
     scenarioId: sim.def.id,
@@ -49,7 +52,7 @@ export function recordReplay(sim: Sim, mods: string[], players = 1): ReplayData 
 
 /** Re-run a replay. Each action is injected so it executes on its recorded tick. */
 export function playReplay(def: ScenarioDef, r: ReplayData, onTick?: (s: Sim) => void): Sim {
-  const sim = createGame(def, r.mods);
+  const sim = createGame(def, r.mods, {}, r.players ?? 1);
   let k = 0;
   while (sim.tick < r.ticks && sim.status === 'running') {
     while (k < r.actions.length && r.actions[k]!.tick === sim.tick) {

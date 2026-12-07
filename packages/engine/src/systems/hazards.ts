@@ -218,10 +218,24 @@ export function eventSystem(s: Sim): void {
   if (s.params.adaptive || s.def.tags?.includes('endless')) director(s);
 }
 
-/** Wear, weather damage and flare damage. */
+/**
+ * Co-op only: one extra fault somewhere on the map, a cable cut or a
+ * hardware failure, so a larger team still has work.
+ */
+function coopFault(s: Sim): void {
+  const links = s.links.filter((l) => l.virt === 0 && l.hp > 0.5);
+  const nodes = s.physicalNodes.filter((i) => s.nodes[i]!.alive && s.nodes[i]!.hp > 0.5 && s.types[i]!.hazard > 0);
+  if (!links.length && !nodes.length) return;
+  if (links.length && (!nodes.length || s.rng.float() < 0.6)) cutLink(s, links[s.rng.int(links.length)]!.i, 'cable cut');
+  else damageNode(s, nodes[s.rng.int(nodes.length)]!, 0.55, 'hardware failure');
+}
+
+/** Wear, weather damage, flare damage, and extra co-op faults. */
 export function hazardSystem(s: Sim): void {
   const dt = s.dt;
   const P = s.params;
+  // draws from the rng only in co-op, so single-player runs are unchanged
+  if (P.coopRate > 0 && s.status === 'running' && s.rng.float() < P.coopRate * dt) coopFault(s);
   const wearOn = s.has('wear');
   for (const i of s.physicalNodes) {
     const n = s.nodes[i]!;
