@@ -1,0 +1,76 @@
+name: Publish playable development build
+on:
+  push:
+    tags: ['v*-preview.*']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    uses: ./.github/workflows/android.yml
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: cd packages/client/dist && zip -qr ../../../ENTROPY-web.zip . -x '*.map'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: ENTROPY-web.zip
+
+  recordings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        levels: ['1,100', '250,500', '750,950', '1000', '1000-extreme']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx --no-install playwright install --with-deps chromium
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: bun run build
+      - run: bun packages/tools/src/record-gameplay.ts --levels "${{ matrix.levels }}" --out recordings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recordings-${{ matrix.levels }}
+          path: recordings/
+          if-no-files-found: error
+
+  release:
+    needs: [web, android, recordings]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish APK, browser build, gameplay and replay evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p deliverables evidence
+          cp artifacts/entropy-development-apk/android/app/build/outputs/apk/debug/app-debug.apk deliverables/ENTROPY-development.apk
+          cp artifacts/web/ENTROPY-web.zip deliverables/
+          cp artifacts/recordings-*/*.mp4 deliverables/
+          cp artifacts/recordings-*/*.png artifacts/recordings-*/*.json evidence/
+          cp artifacts/entropy-development-apk/android-package.txt evidence/
+          test "$(find deliverables -name '*.mp4' | wc -l)" -eq 8
+          (cd evidence && zip -q ../deliverables/ENTROPY-screenshots-and-replays.zip ./*)
+          (cd deliverables && sha256sum ./*.apk ./*.zip ./*.mp4 > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+            --title "ENTROPY · Playable development build ${GITHUB_REF_NAME}" \
+            --notes-file docs/RELEASE-NOTES.md deliverables/*

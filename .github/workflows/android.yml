@@ -1,6 +1,7 @@
 name: Android development build
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     paths:
