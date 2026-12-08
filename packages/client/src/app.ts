@@ -215,11 +215,35 @@ export class App {
   }
 
   /** Developer only: watch the reference bot play campaign level `n` (any level, unlocked or not). */
-  spectate(n?: number): void {
+  spectate(n?: number, mods?: string[]): void {
     if (!devEnabled()) return;
-    const sp = (this.spectator ??= new Spectator({ open: (k) => this.spectate(k), quit: () => this.title(), count: MAIN.count }));
+    const sp = (this.spectator ??= new Spectator({ open: (k) => this.spectate(k), quit: () => this.title(), ended: (r) => this.spectatorResults(r), count: MAIN.count }));
     sp.level = sp.clampLevel(n ?? sp.level);
-    this.play(loadLevel(sp.level), [], 'campaign', sp.config());
+    if (mods) sp.mods = checkModifiers(mods).ok ? [...mods] : [];
+    this.play(loadLevel(sp.level), sp.mods, 'campaign', sp.config());
+  }
+
+  /** End card for a spectated level: the same summary as the results screen, without touching the save. */
+  private spectatorResults(r: GameResult): void {
+    const won = r.status === 'won';
+    const heading = won ? 'SHIFT SURVIVED' : 'SHIFT LOST';
+    const rows = r.score.parts.map((p) => h('tr', null, h('td', null, p.label), h('td', { class: p.points < 0 ? 'neg' : '' }, p.points.toLocaleString())));
+    const n = r.def.level ?? this.spectator?.level ?? 1;
+    const card = h('div', { class: 'results panel', role: 'dialog', 'aria-label': heading },
+      h('h1', { style: `color:${won ? 'var(--ok)' : 'var(--fail)'}` }, heading),
+      h('div', { class: 'why' }, `Reference bot, level ${n}. ${r.reason}`),
+      won ? h('div', { class: 'stars', 'aria-label': `${r.score.stars} stars` }, '★'.repeat(r.score.stars) + '☆'.repeat(3 - r.score.stars)) : null,
+      h('div', { class: 'big' }, r.score.total.toLocaleString()),
+      r.score.multiplier !== 1 ? h('div', { class: 'note' }, `includes modifier multiplier ×${r.score.multiplier} (${modNames(r.mods)})`) : null,
+      h('table', null, h('tbody', null, ...rows)),
+      h('div', { class: 'note' }, `Uptime ${Math.round(r.score.uptime * 100)}% · diagnosis ${Math.round(r.score.diagnostic * 100)}% · best chain ×${r.score.bestCombo} · ${r.score.prevented} failures prevented`),
+      h('div', { class: 'row-buttons', style: 'margin-top:14px' },
+        h('button', { class: 'btn', onclick: () => this.title() }, 'Leave'),
+        h('button', { class: 'btn', onclick: () => this.spectate(n) }, icon('reboot'), 'Watch again'),
+        n < MAIN.count ? h('button', { class: 'btn primary', onclick: () => this.spectate(n + 1) }, icon('play'), 'Next level') : null,
+      ),
+    );
+    this.show(h('div', { class: 'screen' }, card));
   }
 
   /** Scripted control for browser automation; only handed out when dev mode is on. */
@@ -230,10 +254,10 @@ export class App {
       return this.spectator!;
     };
     return {
-      setLevel: (n) => this.spectate(n),
+      setLevel: (n, mods) => this.spectate(n, mods),
       setSpeed: (v) => sp().setSpeed(v),
       setPreset: (name) => sp().setPreset(name as never),
-      status: (): SpectatorStatus => (this.spectator ? this.spectator.status() : { level: null, tick: 0, time: 0, status: 'idle', score: 0 }),
+      status: (): SpectatorStatus => (this.spectator ? this.spectator.status() : { level: null, tick: 0, time: 0, status: 'idle', score: 0, reason: '', mods: [], open: 0, actions: 0, phase: null }),
     };
   }
 

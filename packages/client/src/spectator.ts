@@ -47,12 +47,23 @@ export interface SpectatorStatus {
   time: number;
   status: string;
   score: number;
+  /** why the shift ended, once it has */
+  reason: string;
+  mods: string[];
+  /** incidents not yet resolved */
+  open: number;
+  /** actions the bot has applied so far */
+  actions: number;
+  /** what the cursor is doing right now, if anything */
+  phase: string | null;
 }
 
 export interface SpectatorHost {
   /** start (or restart) a level */
   open(n: number): void;
   quit(): void;
+  /** show how the shift ended (nothing is saved) */
+  ended?(r: GameResult): void;
   count: number;
 }
 
@@ -115,6 +126,8 @@ class SpectatorDriver implements Driver {
 
 export class Spectator implements SpectatorHook {
   level = 1;
+  /** modifiers for the next level started from the spectator */
+  mods: string[] = [];
   speed = 1;
   preset: PresetName = 'expert';
   overlays: Overlays = { blame: false, plan: false, load: false, readout: true, cursor: true };
@@ -159,6 +172,7 @@ export class Spectator implements SpectatorHook {
       onEnd: (r: GameResult) => {
         this.ended = `${r.status}: ${r.reason}`;
         this.updateReadout();
+        this.host.ended?.(r);
       },
       onQuit: () => this.host.quit(),
       onRestart: () => this.host.open(this.level),
@@ -222,8 +236,9 @@ export class Spectator implements SpectatorHook {
 
   status(): SpectatorStatus {
     const sim = this.sim;
-    if (!sim) return { level: null, tick: 0, time: 0, status: 'idle', score: 0 };
-    return { level: sim.def.level ?? this.level, tick: sim.tick, time: sim.time, status: sim.status, score: computeScore(sim, 1).total };
+    if (!sim) return { level: null, tick: 0, time: 0, status: 'idle', score: 0, reason: '', mods: [], open: 0, actions: 0, phase: null };
+    return { level: sim.def.level ?? this.level, tick: sim.tick, time: sim.time, status: sim.status, score: computeScore(sim, 1).total, reason: sim.endReason ?? '', mods: [...this.mods],
+      open: [...sim.incidents.values()].filter((i) => i.end < 0).length, actions: sim.score.actions, phase: this.seq.view(sim.tick).phase };
   }
 
   // ------------------------------------------------------------ presentation
@@ -410,7 +425,8 @@ export class Spectator implements SpectatorHook {
 declare global {
   interface Window {
     __spectator?: {
-      setLevel(n: number): void;
+      /** start level n; `mods` replaces the modifier list (ignored when the combination is invalid) */
+      setLevel(n: number, mods?: string[]): void;
       setSpeed(v: number): void;
       setPreset(name: string): void;
       status(): SpectatorStatus;
