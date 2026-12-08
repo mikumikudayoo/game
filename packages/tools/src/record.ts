@@ -108,6 +108,8 @@ async function record(browser: any, base: string, job: Job): Promise<Result> {
     await page.screenshot({ path: join(dir, f) });
     if (!shots.includes(f)) shots.push(f);
   };
+  // a component menu with buttons on screen, not only the sequence being in its menu phase
+  const menuOpen = (): Promise<boolean> => page.evaluate(() => document.querySelectorAll('.radial button').length > 0);
   const st = (): Promise<Status> => page.evaluate(() => (window as any).__spectator.status());
   let s = await st();
   let peak = 0;
@@ -133,7 +135,7 @@ async function record(browser: any, base: string, job: Job): Promise<Result> {
       recovered = false;
       await shoot('2-peak');
     }
-    if (!menuShot && peak >= 2 && s.phase === 'menu' && s.time - peakAt < 20) {
+    if (!menuShot && peak >= 2 && s.phase === 'menu' && s.time - peakAt < 20 && (await menuOpen())) {
       menuShot = true;
       await shoot('3-menu-during-peak');
     }
