@@ -143,6 +143,8 @@ export class Spectator implements SpectatorHook {
   private readout: HTMLElement | null = null;
   private levelInput: HTMLInputElement | null = null;
   private cursorEl: HTMLElement | null = null;
+  /** the sequence item the camera last moved for */
+  private followed: SeqItem | null = null;
   private ripple: HTMLElement | null = null;
   private ov: HTMLCanvasElement | null = null;
   private selectedItem: SeqItem | null = null;
@@ -270,8 +272,20 @@ export class Spectator implements SpectatorHook {
         game.select(NONE);
       }
     }
+    // keep the bot's target on screen, left of the component panel that opens on the right
+    const show = (this.overlays.cursor || this.forced) && sim.status === 'running';
+    if (show && v.item && v.item !== this.followed) {
+      this.followed = v.item;
+      const r = v.item.ref;
+      if (r !== NONE) {
+        const p = sim.refPos(r);
+        const [sx, sy] = cam.toScreen(p.x, p.y);
+        if (sx < 40 || sx > cam.w * 0.58 || sy < 90 || sy > cam.h - 50) {
+          cam.flyTo(p.x - (cam.w * 0.32 - cam.w / 2) / cam.zoom, p.y - (cam.h * 0.55 - cam.h / 2) / cam.zoom);
+        }
+      }
+    }
     // cursor
-    const show = this.overlays.cursor || this.forced;
     let tapP = -1;
     if (v.item) {
       const to = at(v.item.ref);
