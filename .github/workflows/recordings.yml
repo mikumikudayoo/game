@@ -1,0 +1,48 @@
+name: Bot recordings
+
+# Records the reference bot playing campaign levels in the built client
+# (packages/tools/src/record.ts) and uploads the MP4s, screenshots and
+# results as a build artifact. Runs on demand, and when the recorder or the
+# spectator mode changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      levels:
+        description: Comma-separated campaign levels (empty for the default set)
+        required: false
+        default: ''
+  push:
+    paths:
+      - packages/tools/src/record.ts
+      - packages/client/src/spectator.ts
+      - packages/client/src/spectator-seq.ts
+      - .github/workflows/recordings.yml
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
+      - run: bun install --frozen-lockfile
+      - run: bun add --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bun run build
+      - name: Record
+        run: |
+          if [ -n "${{ inputs.levels }}" ]; then
+            bun packages/tools/src/record.ts --levels "${{ inputs.levels }}" --jobs 2 --out recordings
+          else
+            bun packages/tools/src/record.ts --hard --jobs 2 --out recordings
+          fi
+      - run: cat recordings/README.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bot-recordings
+          path: recordings
+          retention-days: 90
